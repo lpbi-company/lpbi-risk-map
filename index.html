@@ -230,6 +230,23 @@
 
                 <!-- ==================== TAB 2: QUÉT TÍCH TỤ (RADIUS) ==================== -->
                 <div id="tab-radius" class="hidden space-y-3.5">
+                    <!-- Tìm địa điểm cần kiểm tra tích tụ -->
+                    <div class="bg-navy-850 border border-sky-800/60 rounded-xl p-3.5 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-sky-300 text-[11px] uppercase tracking-wider">🔎 Tìm địa điểm cần kiểm tra</span>
+                            <span class="text-[10px] text-slate-500">như tra vị trí trên bản đồ</span>
+                        </div>
+                        <div class="relative">
+                            <div class="flex gap-1.5">
+                                <input type="text" id="place-search-input" autocomplete="off" placeholder="Nhập tên KCN, địa chỉ, tọa độ hoặc dán link Google Maps…" class="flex-1 min-w-0 bg-navy-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 outline-none focus:border-sky-500" oninput="onPlaceSearchInput(this.value)" onkeydown="onPlaceSearchKey(event)">
+                                <button onclick="submitPlaceSearch()" id="btn-place-search" class="px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-[11px] font-bold shrink-0 transition-colors">Tìm</button>
+                            </div>
+                            <div id="place-suggestions" class="hidden absolute left-0 right-0 top-full mt-1.5 z-[600] bg-navy-900 border border-slate-600 rounded-xl shadow-2xl overflow-hidden max-h-72 overflow-y-auto"></div>
+                        </div>
+                        <div id="place-search-status" class="text-[11px] text-slate-400 leading-snug">Gõ tối thiểu 3 ký tự để hiện gợi ý. Chọn một địa điểm, web đặt tâm quét tại đó và liệt kê ngay các đơn đang tích tụ trong bán kính.</div>
+                        <div class="text-[10px] text-slate-500 leading-snug">Gợi ý địa điểm từ OpenStreetMap (Photon); hồ sơ của anh khớp từ khóa hiện trước. Từ khóa tìm kiếm được gửi tới dịch vụ gợi ý khi anh gõ.</div>
+                    </div>
+
                     <!-- Thẻ Kết quả Phân tích Tích tụ -->
                     <div id="scan-alert-box" class="rounded-xl border p-3.5 bg-emerald-950/50 border-emerald-700/60 transition-all">
                         <div class="flex items-center justify-between gap-2">
@@ -622,7 +639,7 @@
         let markerByCode = new Map();
 
         // Tâm quét mặc định (10.9686, 106.9053), bán kính 500m
-        let scanState = { lat: 10.9686, lng: 106.9053, radiusKm: 0.5 };
+        let scanState = { lat: 10.9686, lng: 106.9053, radiusKm: 0.5, label: '' };
         let lastScanSummary = {};
 
         // ==========================================
@@ -666,6 +683,7 @@
                     finishRelocate(relocatingCode, e.latlng.lat, e.latlng.lng);
                     return;
                 }
+                scanState.label = 'Điểm chọn trên bản đồ';
                 setScanCenter(e.latlng.lat, e.latlng.lng);
             });
 
@@ -829,6 +847,7 @@
             openBriefDrawer(rec);
 
             if (isValidCoords(rec.lat, rec.lng)) {
+                scanState.label = `${rec.maHoSo} — ${rec.ndbh}`;
                 setScanCenter(rec.lat, rec.lng);
                 if (fly) {
                     map.flyTo([rec.lat, rec.lng], 15, { duration: 1.0 });
@@ -1025,14 +1044,34 @@
             }
 
             badge.textContent = status;
-            msg.textContent = text;
+            msg.textContent = (scanState.label ? `Quanh ${scanState.label}: ` : '') + text;
             if (scanCircle) scanCircle.setStyle({ color, fillColor: color });
 
-            lastScanSummary = { lat: scanState.lat, lng: scanState.lng, radiusKm: scanState.radiusKm, count: overlaps.length, existingTy, newStbhTy, totalTy, status, text };
+            lastScanSummary = { lat: scanState.lat, lng: scanState.lng, radiusKm: scanState.radiusKm, label: scanState.label || '', count: overlaps.length, existingTy, newStbhTy, totalTy, status, text };
 
             const listEl = document.getElementById('overlap-list');
             if (overlaps.length === 0) {
-                listEl.innerHTML = `<div class="text-center py-5 bg-navy-850 rounded-xl border border-dashed border-slate-700 text-[11px] text-slate-400">Không có hồ sơ nào trong bán kính này.</div>`;
+                const nearest = filteredRecords
+                    .filter(r => isValidCoords(r.lat, r.lng))
+                    .map(r => ({ ...r, distKm: haversineKm(scanState.lat, scanState.lng, r.lat, r.lng) }))
+                    .sort((a, b) => a.distKm - b.distKm)
+                    .slice(0, 5);
+                listEl.innerHTML = `<div class="text-center py-3 bg-navy-850 rounded-xl border border-dashed border-slate-700 text-[11px] text-slate-400">Không có hồ sơ nào trong bán kính này.${nearest.length ? ' 5 hồ sơ gần nhất ngoài vòng:' : ''}</div>` +
+                    nearest.map(r => {
+                        const distStr = r.distKm < 1 ? `${Math.round(r.distKm * 1000)} m` : `${r.distKm.toFixed(2)} km`;
+                        return `
+                        <div onclick="selectRecord('${r.maHoSo}')" class="p-2.5 bg-navy-850/60 hover:bg-navy-800 border border-slate-800 hover:border-sky-500/60 rounded-xl cursor-pointer transition-all opacity-80">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-sky-400 font-mono">${r.maHoSo}</span>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-navy-950 text-slate-300 border border-slate-700">cách ${distStr}</span>
+                            </div>
+                            <div class="text-xs font-semibold text-white mt-1 truncate">${r.ndbh}</div>
+                            <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                                <span>${r.cat} • ${r.chiNhanh}</span>
+                                <span class="font-bold text-sky-300">${formatNum(r.stbhLpbi / 1e9, 2)} Tỷ</span>
+                            </div>
+                        </div>`;
+                    }).join('');
             } else {
                 listEl.innerHTML = overlaps.map(r => {
                     const distStr = r.distKm < 1 ? `${Math.round(r.distKm * 1000)} m` : `${r.distKm.toFixed(2)} km`;
@@ -1057,6 +1096,7 @@
             const s = lastScanSummary;
             const rStr = s.radiusKm < 1 ? `${Math.round(s.radiusKm * 1000)}m` : `${s.radiusKm.toFixed(1)}km`;
             const txt = `[LPBI — KẾT QUẢ QUÉT TÍCH TỤ RỦI RO ĐỊA LÝ]
+- Địa điểm kiểm tra: ${s.label || (s.lat.toFixed(5) + ', ' + s.lng.toFixed(5))}
 - Tâm quét: ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)} | Bán kính: ${rStr}
 - Hồ sơ hiện hữu trong vùng: ${s.count} hồ sơ (Tổng STBH: ${formatNum(s.existingTy, 2)} Tỷ VND)
 - STBH dịch vụ mới giả định: ${formatNum(s.newStbhTy, 2)} Tỷ VND
@@ -1646,6 +1686,127 @@
                 </div>
             </div>`;
         }
+
+
+        // ==========================================
+        // 5C. TÌM ĐỊA ĐIỂM KIỂM TRA TÍCH TỤ (gợi ý như bản đồ)
+        // ==========================================
+        let placeSuggestions = [];
+        let placeSuggestIdx = -1;
+        let placeSearchTimer = null;
+        let placeSearchSeq = 0;
+
+        function parseCoordsOrMapsLink(text) {
+            const s = String(text || '').trim();
+            let m = s.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/) || s.match(/[?&]q=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/) || s.match(/^(-?\d{1,2}[.,]\d+)\s*[,; ]\s*(-?\d{1,3}[.,]\d+)$/);
+            if (!m) return null;
+            const lat = parseFloat(m[1].replace(',', '.')), lng = parseFloat(m[2].replace(',', '.'));
+            if (isValidCoords(lat, lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+            return null;
+        }
+        function hidePlaceSuggestions() {
+            const box = document.getElementById('place-suggestions');
+            if (box) box.classList.add('hidden');
+            placeSuggestIdx = -1;
+        }
+        function renderPlaceSuggestions() {
+            const box = document.getElementById('place-suggestions');
+            if (!placeSuggestions.length) { hidePlaceSuggestions(); return; }
+            box.innerHTML = placeSuggestions.map((s, i) => `
+                <button type="button" onclick="pickPlaceSuggestion(${i})" class="w-full text-left px-3 py-2 ${i === placeSuggestIdx ? 'bg-sky-900/70' : 'hover:bg-navy-800'} ${i ? 'border-t border-slate-800' : ''} transition-colors">
+                    <div class="text-xs font-semibold text-white leading-snug">${s.kind === 'record' ? '🗂 ' : '📍 '}${s.title}</div>
+                    <div class="text-[10px] text-slate-400 leading-snug mt-0.5">${s.sub || ''}</div>
+                </button>`).join('');
+            box.classList.remove('hidden');
+        }
+        function onPlaceSearchInput(value) {
+            clearTimeout(placeSearchTimer);
+            const q = value.trim();
+            if (q.length < 3) { placeSuggestions = []; hidePlaceSuggestions(); return; }
+            placeSearchTimer = setTimeout(() => fetchPlaceSuggestions(q), 450);
+        }
+        async function fetchPlaceSuggestions(q) {
+            const seq = ++placeSearchSeq;
+            const status = document.getElementById('place-search-status');
+            const ql = q.toLowerCase();
+            const own = getActiveDataset()
+                .filter(r => isValidCoords(r.lat, r.lng) && `${r.maHoSo} ${r.ndbh} ${r.diaDiem}`.toLowerCase().includes(ql))
+                .slice(0, 4)
+                .map(r => ({ kind: 'record', title: `${r.maHoSo} — ${r.ndbh}`, sub: `Hồ sơ của anh · ${r.diaDiem}`, lat: r.lat, lng: r.lng, label: `${r.maHoSo} — ${r.ndbh}`, code: r.maHoSo }));
+            placeSuggestions = own;
+            renderPlaceSuggestions();
+            try {
+                const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lat=${scanState.lat}&lon=${scanState.lng}`;
+                const res = await fetch(url);
+                const data = await res.json();
+                if (seq !== placeSearchSeq) return;
+                const seen = new Set();
+                const ext = (data.features || [])
+                    .filter(ft => !ft.properties.countrycode || ft.properties.countrycode === 'VN')
+                    .map(ft => {
+                        const p = ft.properties, c = ft.geometry.coordinates;
+                        const title = p.name || [p.street, p.district, p.city].filter(Boolean).join(', ') || q;
+                        const sub = [p.street, p.locality, p.district, p.city, p.state, p.country].filter(Boolean).join(', ');
+                        return { kind: 'place', title, sub, lat: c[1], lng: c[0], label: sub && !title.includes(sub) ? `${title}, ${sub}` : title };
+                    })
+                    .filter(s => { const k = s.title + '|' + s.lat.toFixed(4) + ',' + s.lng.toFixed(4); if (seen.has(k)) return false; seen.add(k); return true; })
+                    .slice(0, 6);
+                placeSuggestions = [...own, ...ext];
+                placeSuggestIdx = placeSuggestions.length ? 0 : -1;
+                renderPlaceSuggestions();
+                status.textContent = placeSuggestions.length
+                    ? `${placeSuggestions.length} gợi ý — chọn một địa điểm để quét tích tụ tại đó.`
+                    : 'Không thấy địa điểm khớp. Thử tên KCN/xã/phường ngắn hơn, hoặc dán tọa độ/link Google Maps.';
+            } catch (e) {
+                if (seq !== placeSearchSeq) return;
+                status.textContent = own.length ? 'Dịch vụ gợi ý đang lỗi, chỉ hiện hồ sơ của anh khớp từ khóa.' : 'Không gọi được dịch vụ gợi ý địa điểm. Anh vẫn dán tọa độ hoặc link Google Maps vào ô tìm được.';
+            }
+        }
+        function pickPlaceSuggestion(i) {
+            const s = placeSuggestions[i];
+            if (!s) return;
+            hidePlaceSuggestions();
+            document.getElementById('place-search-input').value = s.label;
+            goToScanPlace(s.lat, s.lng, s.label);
+            if (s.kind === 'record' && s.code) selectRecord(s.code, false);
+        }
+        function goToScanPlace(lat, lng, label) {
+            scanState.label = label || '';
+            setScanCenter(lat, lng);
+            if (scanCircle) map.fitBounds(scanCircle.getBounds(), { padding: [50, 50], maxZoom: 16 });
+            else map.flyTo([lat, lng], 15);
+            document.getElementById('place-search-status').innerHTML = `Đang quét quanh <strong class="text-sky-300">${label || (lat.toFixed(5) + ', ' + lng.toFixed(5))}</strong> — xem số đơn và tổng STBH tích tụ ở thẻ kết quả phía trên, danh sách đơn ở dưới.`;
+        }
+        async function submitPlaceSearch() {
+            const input = document.getElementById('place-search-input');
+            const q = input.value.trim();
+            if (!q) return;
+            const coords = parseCoordsOrMapsLink(q);
+            if (coords) { hidePlaceSuggestions(); goToScanPlace(coords.lat, coords.lng, `Tọa độ ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`); return; }
+            if (placeSuggestions.length) { pickPlaceSuggestion(Math.max(placeSuggestIdx, 0)); return; }
+            await fetchPlaceSuggestions(q);
+            if (placeSuggestions.length) pickPlaceSuggestion(0);
+        }
+        function onPlaceSearchKey(ev) {
+            if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                ev.preventDefault();
+                if (!placeSuggestions.length) return;
+                placeSuggestIdx = ev.key === 'ArrowDown'
+                    ? Math.min(placeSuggestIdx + 1, placeSuggestions.length - 1)
+                    : Math.max(placeSuggestIdx - 1, 0);
+                renderPlaceSuggestions();
+            } else if (ev.key === 'Enter') {
+                ev.preventDefault();
+                submitPlaceSearch();
+            } else if (ev.key === 'Escape') {
+                hidePlaceSuggestions();
+            }
+        }
+        document.addEventListener('click', (ev) => {
+            const box = document.getElementById('place-suggestions');
+            const input = document.getElementById('place-search-input');
+            if (box && input && !box.contains(ev.target) && ev.target !== input) hidePlaceSuggestions();
+        });
 
         function exportExcelWithCoords() {
             const rows = baseRecords.map(r => ({
