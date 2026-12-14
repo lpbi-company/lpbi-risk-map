@@ -478,6 +478,16 @@
                         </div>
                     </div>
 
+                    <!-- Thời tiết & thiên tai tại địa điểm -->
+                    <div class="bg-navy-850/80 p-2.5 rounded-lg border border-sky-800/60 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-sky-300">🌦 Thời tiết &amp; thiên tai tại địa điểm</span>
+                            <button onclick="loadNatCatPanel(selectedRecord(), true)" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-semibold shrink-0">↻ Tải lại</button>
+                        </div>
+                        <div id="natcat-content" class="text-[11px] text-slate-300 leading-relaxed">Chọn hồ sơ có tọa độ để xem thời tiết hiện tại, dự báo 7 ngày, lịch sử mưa/gió cực trị, lũ sông và động đất quanh địa điểm.</div>
+                        <div class="text-[10px] text-slate-500 leading-snug">Nguồn mở không cần khóa: Open-Meteo (dự báo, ERA5, GloFAS) và USGS. Chỉ dùng sàng lọc cảnh giác, không thay cảnh báo chính thức của cơ quan khí tượng và không thay sàng lọc NatCat 5.3.3.</div>
+                    </div>
+
                     <!-- Action Buttons -->
                     <div class="grid grid-cols-2 gap-2 pt-1">
                         <button onclick="scan500mAtSelected()" class="py-2 px-3 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5">
@@ -867,6 +877,7 @@
             const drawer = document.getElementById('brief-drawer');
             drawer.classList.remove('hidden');
             document.getElementById('brief-body').classList.remove('hidden');
+            loadNatCatPanel(r);
         }
 
         function closeBriefDrawer() {
@@ -1446,6 +1457,194 @@
             fitAllVietnam();
             updateMissingCoordsCount();
             showToast(`Định vị theo địa điểm: ${exact} đúng địa chỉ, ${approx} theo khu vực (cần kiểm tra lại), ${failed} không tìm thấy.`, failed > 0 && exact + approx === 0);
+        }
+
+
+        // ==========================================
+        // 5B. THỜI TIẾT & THIÊN TAI TẠI ĐỊA ĐIỂM (Open-Meteo + USGS)
+        // ==========================================
+        function selectedRecord() {
+            return getActiveDataset().find(r => r.maHoSo === selectedRecordCode) || null;
+        }
+        function weatherCodeText(code) {
+            const map = {0:'Trời quang',1:'Ít mây',2:'Mây rải rác',3:'Nhiều mây',45:'Sương mù',48:'Sương mù đóng băng',51:'Mưa phùn nhẹ',53:'Mưa phùn',55:'Mưa phùn dày',56:'Mưa phùn lạnh',57:'Mưa phùn lạnh dày',61:'Mưa nhẹ',63:'Mưa vừa',65:'Mưa to',66:'Mưa lạnh nhẹ',67:'Mưa lạnh to',71:'Tuyết nhẹ',73:'Tuyết vừa',75:'Tuyết dày',77:'Hạt tuyết',80:'Mưa rào nhẹ',81:'Mưa rào',82:'Mưa rào rất to',85:'Mưa tuyết nhẹ',86:'Mưa tuyết dày',95:'Dông',96:'Dông kèm mưa đá nhẹ',99:'Dông kèm mưa đá to'};
+            return map[code] || ('Mã thời tiết ' + code);
+        }
+        function beaufortLevel(kmh) {
+            const bounds = [1,6,12,20,29,39,50,62,75,89,103,118];
+            let lv = 0;
+            bounds.forEach((b,i) => { if (kmh >= b) lv = i + 1; });
+            return Math.min(lv, 12);
+        }
+        function fmtDayVN(iso) {
+            if (!iso) return '-';
+            const p = String(iso).slice(0,10).split('-');
+            return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+        }
+        function percentileOf(arr, p) {
+            const a = arr.filter(v => v !== null && v !== undefined && !isNaN(v)).sort((x,y) => x-y);
+            if (!a.length) return null;
+            return a[Math.min(a.length - 1, Math.floor(p * a.length))];
+        }
+        async function fetchJsonNatCat(url) {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+        }
+        function natCatCacheGet(key, maxAgeMs) {
+            try {
+                const all = JSON.parse(localStorage.getItem('lpbi_natcat_cache_v1') || '{}');
+                const hit = all[key];
+                if (hit && Date.now() - hit.ts < maxAgeMs) return hit.data;
+            } catch (e) {}
+            return null;
+        }
+        function natCatCacheSet(key, data) {
+            try {
+                const all = JSON.parse(localStorage.getItem('lpbi_natcat_cache_v1') || '{}');
+                all[key] = { ts: Date.now(), data };
+                localStorage.setItem('lpbi_natcat_cache_v1', JSON.stringify(all));
+            } catch (e) {}
+        }
+        let natCatLoadSeq = 0;
+        async function loadNatCatPanel(rec, force = false) {
+            const box = document.getElementById('natcat-content');
+            if (!box) return;
+            if (!rec || !isValidCoords(rec.lat, rec.lng)) {
+                box.innerHTML = '<span class="text-amber-300">Hồ sơ chưa có tọa độ nên chưa soi được thời tiết/thiên tai. Định vị theo địa điểm hoặc chỉnh tọa độ trước.</span>';
+                return;
+            }
+            const seq = ++natCatLoadSeq;
+            const lat = Number(rec.lat), lng = Number(rec.lng);
+            const keyBase = lat.toFixed(3) + ',' + lng.toFixed(3);
+            box.innerHTML = '<span class="text-sky-300">Đang tải thời tiết, lịch sử thiên tai và động đất quanh địa điểm…</span>';
+            try {
+                const today = new Date();
+                const iso = d => d.toISOString().slice(0,10);
+                const histStart = new Date(today.getFullYear() - 10, 0, 1);
+                const histEnd = new Date(Date.now() - 6 * 86400000);
+                const quakeStart = new Date(today.getFullYear() - 20, 0, 1);
+
+                let live = force ? null : natCatCacheGet('live:' + keyBase, 3600000);
+                if (!live) {
+                    const [forecast, floodFc] = await Promise.all([
+                        fetchJsonNatCat(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max&timezone=Asia%2FHo_Chi_Minh&forecast_days=7`),
+                        fetchJsonNatCat(`https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lng}&daily=river_discharge&forecast_days=14`).catch(() => null)
+                    ]);
+                    live = { forecast, floodFc };
+                    natCatCacheSet('live:' + keyBase, live);
+                }
+                let hist = force ? null : natCatCacheGet('hist:' + keyBase, 30 * 86400000);
+                if (!hist) {
+                    const [archive, floodHist, quakes, elev] = await Promise.all([
+                        fetchJsonNatCat(`https://archive-api.open-meteo.com/v1/archive?latitude=${lat}&longitude=${lng}&start_date=${iso(histStart)}&end_date=${iso(histEnd)}&daily=precipitation_sum,wind_gusts_10m_max,temperature_2m_max&timezone=Asia%2FHo_Chi_Minh`),
+                        fetchJsonNatCat(`https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lng}&daily=river_discharge&start_date=${iso(histStart)}&end_date=${iso(histEnd)}`).catch(() => null),
+                        fetchJsonNatCat(`https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=${lat}&longitude=${lng}&maxradiuskm=300&minmagnitude=4&starttime=${iso(quakeStart)}&orderby=time&limit=500`).catch(() => null),
+                        fetchJsonNatCat(`https://api.open-meteo.com/v1/elevation?latitude=${lat},${lat+0.005},${lat-0.005},${lat},${lat}&longitude=${lng},${lng},${lng},${lng+0.005},${lng-0.005}`).catch(() => null)
+                    ]);
+                    hist = { archive, floodHist, quakes, elev, histStart: iso(histStart), histEnd: iso(histEnd) };
+                    natCatCacheSet('hist:' + keyBase, hist);
+                }
+                if (seq !== natCatLoadSeq) return;
+                box.innerHTML = renderNatCatPanel(rec, live, hist);
+            } catch (err) {
+                if (seq !== natCatLoadSeq) return;
+                box.innerHTML = '<span class="text-red-300">Không tải được dữ liệu thời tiết/thiên tai (mạng hoặc nguồn mở tạm lỗi). Bấm Tải lại sau ít phút.</span>';
+            }
+        }
+        function renderNatCatPanel(rec, live, hist) {
+            const f = live.forecast, cur = f.current || {}, d = f.daily || {};
+            const rain7 = (d.precipitation_sum || []).map(v => v || 0);
+            const gust7 = (d.wind_gusts_10m_max || []).map(v => v || 0);
+            const maxRainDay = Math.max(...rain7, 0);
+            const maxRainIdx = rain7.indexOf(maxRainDay);
+            const totalRain7 = rain7.reduce((a,b) => a+b, 0);
+            const maxGust7 = Math.max(...gust7, 0);
+            const thunderDays = (d.weather_code || []).filter(c => c >= 95).length;
+
+            const ad = hist.archive.daily || {};
+            const aRain = ad.precipitation_sum || [], aGust = ad.wind_gusts_10m_max || [], aTime = ad.time || [];
+            let maxRainHist = 0, maxRainHistDate = '', days50 = 0, days100 = 0, max3 = 0, maxGustHist = 0, maxGustHistDate = '';
+            aRain.forEach((v,i) => {
+                const x = v || 0;
+                if (x > maxRainHist) { maxRainHist = x; maxRainHistDate = aTime[i]; }
+                if (x >= 50) days50++;
+                if (x >= 100) days100++;
+                const s3 = x + (aRain[i+1] || 0) + (aRain[i+2] || 0);
+                if (s3 > max3) max3 = s3;
+            });
+            aGust.forEach((v,i) => { if ((v || 0) > maxGustHist) { maxGustHist = v; maxGustHistDate = aTime[i]; } });
+
+            const floodHistVals = ((hist.floodHist && hist.floodHist.daily && hist.floodHist.daily.river_discharge) || []).filter(v => v !== null && v !== undefined);
+            const floodFcVals = ((live.floodFc && live.floodFc.daily && live.floodFc.daily.river_discharge) || []).filter(v => v !== null && v !== undefined);
+            const floodMaxHist = floodHistVals.length ? Math.max(...floodHistVals) : null;
+            const floodP95 = percentileOf(floodHistVals, 0.95);
+            const floodP90 = percentileOf(floodHistVals, 0.90);
+            const floodFcMax = floodFcVals.length ? Math.max(...floodFcVals) : null;
+            const hasRiver = floodMaxHist !== null && floodMaxHist >= 0.1;
+
+            const feats = (hist.quakes && hist.quakes.features) || [];
+            let quakeMax = null, quake100 = 0;
+            feats.forEach(ft => {
+                const c = ft.geometry.coordinates, dist = haversineKm(rec.lat, rec.lng, c[1], c[0]);
+                if (dist <= 100) quake100++;
+                if (!quakeMax || ft.properties.mag > quakeMax.mag) quakeMax = { mag: ft.properties.mag, dist, time: ft.properties.time, place: ft.properties.place };
+            });
+
+            const elevs = (hist.elev && hist.elev.elevation) || [];
+            const elevation = elevs.length ? elevs[0] : f.elevation;
+            const relief = elevs.length > 1 ? Math.max(...elevs) - Math.min(...elevs) : null;
+            const slopeDeg = relief !== null ? Math.atan(relief / 550) * 180 / Math.PI : null;
+
+            const reasons = [];
+            let score = 0;
+            if (maxRainDay >= 100) { score += 2; reasons.push(`dự báo mưa ${formatNum(maxRainDay,0)} mm/ngày`); }
+            else if (maxRainDay >= 50) { score += 1; reasons.push(`dự báo mưa ${formatNum(maxRainDay,0)} mm/ngày`); }
+            if (totalRain7 >= 200) { score += 1; reasons.push(`mưa 7 ngày ${formatNum(totalRain7,0)} mm`); }
+            if (maxGust7 >= 89) { score += 2; reasons.push(`gió giật dự báo ${formatNum(maxGust7,0)} km/h (cấp ${beaufortLevel(maxGust7)})`); }
+            else if (maxGust7 >= 75) { score += 1; reasons.push(`gió giật dự báo ${formatNum(maxGust7,0)} km/h (cấp ${beaufortLevel(maxGust7)})`); }
+            if (thunderDays > 0) reasons.push(`${thunderDays} ngày dự báo có dông`);
+            if (maxRainHist >= 200) { score += 1; reasons.push(`lịch sử mưa ngày lớn nhất ${formatNum(maxRainHist,0)} mm`); }
+            if (days100 >= 10) { score += 1; reasons.push(`${days100} ngày mưa ≥100 mm trong 10 năm`); }
+            if (hasRiver && floodFcMax !== null && floodP95 && floodFcMax > floodP95) { score += 2; reasons.push('lưu lượng sông dự báo vượt phân vị 95 lịch sử'); }
+            else if (hasRiver && floodFcMax !== null && floodP90 && floodFcMax > floodP90) { score += 1; reasons.push('lưu lượng sông dự báo vượt phân vị 90 lịch sử'); }
+            if (quakeMax && quakeMax.mag >= 5.5) { score += 1; reasons.push(`động đất lớn nhất M${quakeMax.mag} trong 300 km/20 năm`); }
+            if (slopeDeg !== null && slopeDeg >= 15) { score += 1; reasons.push(`địa hình dốc ~${formatNum(slopeDeg,0)}° quanh điểm`); }
+            const level = score >= 4 ? ['CAO','text-red-300 border-red-700/60 bg-red-950/50'] : score >= 2 ? ['TRUNG BÌNH','text-amber-300 border-amber-700/60 bg-amber-950/50'] : ['THẤP','text-emerald-300 border-emerald-700/60 bg-emerald-950/50'];
+
+            const dayRows = (d.time || []).map((t,i) => `
+                <div class="flex items-center justify-between gap-2 py-0.5 ${i ? 'border-t border-slate-800/60' : ''}">
+                    <span class="text-slate-400 w-16 shrink-0">${fmtDayVN(t).slice(0,5)}</span>
+                    <span class="flex-1 truncate">${weatherCodeText(d.weather_code[i])}</span>
+                    <span class="${rain7[i] >= 50 ? 'text-red-300 font-bold' : rain7[i] >= 20 ? 'text-amber-300 font-semibold' : 'text-sky-300'}">${formatNum(rain7[i],0)} mm</span>
+                    <span class="text-slate-500 w-10 text-right">${d.precipitation_probability_max && d.precipitation_probability_max[i] !== null ? d.precipitation_probability_max[i] + '%' : '-'}</span>
+                    <span class="${gust7[i] >= 75 ? 'text-red-300 font-bold' : 'text-slate-300'} w-20 text-right">giật ${formatNum(gust7[i],0)} km/h</span>
+                </div>`).join('');
+
+            return `
+            <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${level[1]}">CẢNH GIÁC THIÊN TAI: ${level[0]}</span>
+                    <span class="text-[10px] text-slate-500">cập nhật ${String(cur.time || '').replace('T',' ')}</span>
+                </div>
+                <div class="text-slate-300">${reasons.length ? 'Tín hiệu: ' + reasons.join('; ') + '.' : 'Không có tín hiệu vượt ngưỡng cảnh giác trong dự báo 7 ngày và lịch sử 10 năm.'}</div>
+                <div class="grid grid-cols-4 gap-1.5 text-center">
+                    <div class="bg-navy-950/70 rounded-lg p-1.5"><div class="text-[10px] text-slate-500">Hiện tại</div><div class="font-bold text-white">${formatNum(cur.temperature_2m,1)}°C</div><div class="text-[10px] text-slate-400">${weatherCodeText(cur.weather_code)}</div></div>
+                    <div class="bg-navy-950/70 rounded-lg p-1.5"><div class="text-[10px] text-slate-500">Độ ẩm / mưa</div><div class="font-bold text-white">${cur.relative_humidity_2m ?? '-'}%</div><div class="text-[10px] text-slate-400">${formatNum(cur.precipitation,1)} mm</div></div>
+                    <div class="bg-navy-950/70 rounded-lg p-1.5"><div class="text-[10px] text-slate-500">Gió / giật</div><div class="font-bold text-white">${formatNum(cur.wind_speed_10m,0)} km/h</div><div class="text-[10px] text-slate-400">giật ${formatNum(cur.wind_gusts_10m,0)} · cấp ${beaufortLevel(cur.wind_gusts_10m || 0)}</div></div>
+                    <div class="bg-navy-950/70 rounded-lg p-1.5"><div class="text-[10px] text-slate-500">Độ cao</div><div class="font-bold text-white">${elevation !== null && elevation !== undefined ? formatNum(elevation,0) + ' m' : '-'}</div><div class="text-[10px] text-slate-400">${slopeDeg !== null ? 'dốc ~' + formatNum(slopeDeg,0) + '°' : ''}</div></div>
+                </div>
+                <div>
+                    <div class="font-semibold text-slate-200 mb-0.5">Dự báo 7 ngày <span class="text-slate-500 font-normal">(tổng mưa ${formatNum(totalRain7,0)} mm, ngày mưa lớn nhất ${formatNum(maxRainDay,0)} mm${maxRainIdx >= 0 ? ' vào ' + fmtDayVN(d.time[maxRainIdx]) : ''})</span></div>
+                    ${dayRows}
+                </div>
+                <div class="bg-navy-950/50 rounded-lg p-2 space-y-1">
+                    <div><span class="font-semibold text-slate-200">Lịch sử 10 năm (${fmtDayVN(hist.histStart)}–${fmtDayVN(hist.histEnd)}, ERA5 ~25 km):</span>
+                    mưa ngày lớn nhất <strong class="text-sky-300">${formatNum(maxRainHist,0)} mm</strong> (${fmtDayVN(maxRainHistDate)}), mưa 3 ngày lớn nhất ${formatNum(max3,0)} mm, ${days50} ngày ≥50 mm, ${days100} ngày ≥100 mm; gió giật lớn nhất ${formatNum(maxGustHist,0)} km/h (cấp ${beaufortLevel(maxGustHist)}, ${fmtDayVN(maxGustHistDate)}).</div>
+                    <div><span class="font-semibold text-slate-200">Lũ sông (GloFAS, ô lưới ~5 km):</span> ${hasRiver ? `lưu lượng dự báo 14 ngày cao nhất ${formatNum(floodFcMax,1)} m³/s, phân vị 90/95 lịch sử ${formatNum(floodP90,1)}/${formatNum(floodP95,1)} m³/s, lớn nhất 10 năm ${formatNum(floodMaxHist,1)} m³/s. Chỉ so tương đối trong cùng ô lưới, không phải mực nước tại nhà xưởng.` : 'không có sông lớn trong ô lưới quanh điểm, không kết luận được ngập úng cục bộ từ nguồn này.'}</div>
+                    <div><span class="font-semibold text-slate-200">Địa chất/động đất (USGS, 20 năm):</span> ${feats.length ? `${feats.length} trận M≥4 trong 300 km (${quake100} trận trong 100 km); lớn nhất M${quakeMax.mag} cách ${formatNum(quakeMax.dist,0)} km, năm ${new Date(quakeMax.time).getFullYear()} (${quakeMax.place}).` : 'không ghi nhận trận M≥4 nào trong 300 km.'} Danh mục USGS ngoài Hoa Kỳ đầy đủ từ khoảng M4–4,5 nên động đất nhỏ tại Việt Nam có thể thiếu.</div>
+                </div>
+            </div>`;
         }
 
         function exportExcelWithCoords() {
