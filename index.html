@@ -359,6 +359,12 @@
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/></svg>
                             Tự động định vị địa chỉ (Nominatim)
                         </button>
+                        <label class="flex items-start gap-2 cursor-pointer">
+                            <input type="checkbox" id="toggle-auto-geocode" checked onchange="saveAutoGeocodePref(this.checked)" class="w-4 h-4 mt-0.5 accent-indigo-500 shrink-0 cursor-pointer">
+                            <span class="text-[11px] text-slate-300 leading-snug">Tự định vị theo <strong>Địa điểm bảo hiểm</strong> ngay sau khi đồng bộ Sheet
+                                <span class="block text-[10px] text-slate-500">Chỉ hồ sơ chưa có tọa độ; địa điểm được gửi tới OpenStreetMap (Nominatim) để tra tọa độ, kết quả lưu trong trình duyệt. Tắt nếu không muốn gửi địa điểm ra ngoài.</span>
+                            </span>
+                        </label>
                         <div id="geocode-progress-wrap" class="hidden space-y-1">
                             <div class="w-full bg-navy-950 rounded-full h-1.5 overflow-hidden">
                                 <div id="geocode-progress-bar" class="bg-indigo-400 h-1.5 transition-all" style="width: 0%"></div>
@@ -759,7 +765,7 @@
                         <div class="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
                             <span class="text-slate-400">${r.chiNhanh}</span>
                             <div class="flex items-center gap-2">
-                                ${!hasCoords ? '<span class="text-[10px] text-amber-400 font-semibold">⚠ Chưa có tọa độ</span>' : ''}
+                                ${!hasCoords ? '<span class="text-[10px] text-amber-400 font-semibold">⚠ Chưa có tọa độ</span>' : (r.coordSource && r.coordSource !== 'Sheet' ? `<span class="text-[10px] ${r.coordSource.includes('khu vực') ? 'text-amber-300' : 'text-indigo-300'} font-semibold" title="Tọa độ suy từ địa điểm nhập trên Sheet, nên kiểm tra lại trên bản đồ">📍 ${r.coordSource}</span>` : '')}
                                 <span class="font-extrabold text-sky-300">${formatNum(r.stbhLpbi / 1e9, 2)} Tỷ</span>
                             </div>
                         </div>
@@ -898,6 +904,8 @@
             if (target) {
                 target.lat = Number(lat.toFixed(6));
                 target.lng = Number(lng.toFixed(6));
+                target.coordSource = 'chỉnh tay';
+                saveCoords(code, target.lat, target.lng, target.coordSource);
                 cancelRelocateMode();
                 applyFilters();
                 setScanCenter(target.lat, target.lng);
@@ -1088,7 +1096,13 @@
             if (headerIdx === -1) headerIdx = 0;
 
             const headers = matrix[headerIdx].map(h => String(h || '').trim().toLowerCase());
-            const findCol = (patterns) => headers.findIndex(h => patterns.some(p => h.includes(p)));
+            const findCol = (patterns) => {
+                for (const p of patterns) {
+                    const i = headers.findIndex(h => h.includes(p));
+                    if (i >= 0) return i;
+                }
+                return -1;
+            };
 
             const idx = {
                 maHoSo: findCol(['mã hồ sơ', 'ma ho so', 'mahoso']),
@@ -1135,6 +1149,7 @@
 
                 // Giữ lại tọa độ cũ nếu mã hồ sơ đã tồn tại trong REAL_RECORDS
                 const existing = baseRecords.find(r => r.maHoSo === maHoSo);
+                const savedCoord = loadSavedCoords()[maHoSo];
                 parsed.push({
                     maHoSo: maHoSo || `HS-${i}`,
                     ngayTiepNhan: String(get('ngayTiepNhan') || ''),
@@ -1161,8 +1176,9 @@
                     ketLuanDeXuat: String(get('ketLuanDeXuat') || ''),
                     ghiChu: String(get('ghiChu') || ''),
                     trangThai: String(get('trangThai') || ''),
-                    lat: !isNaN(latVal) ? latVal : (existing ? existing.lat : null),
-                    lng: !isNaN(lngVal) ? lngVal : (existing ? existing.lng : null),
+                    lat: !isNaN(latVal) ? latVal : (savedCoord ? savedCoord.lat : (existing ? existing.lat : null)),
+                    lng: !isNaN(lngVal) ? lngVal : (savedCoord ? savedCoord.lng : (existing ? existing.lng : null)),
+                    coordSource: (!isNaN(latVal) && !isNaN(lngVal)) ? 'Sheet' : (savedCoord ? (savedCoord.source || 'đã lưu') : (existing ? (existing.coordSource || '') : '')),
                     isReal: true
                 });
             }
@@ -1203,6 +1219,7 @@
                     applyFilters();
                     fitAllVietnam();
                     showToast(`Đã đồng bộ ${imported.length} hồ sơ từ tab "${sheetName}"!`);
+                    maybeAutoGeocode();
                 } catch (err) {
                     showToast("Lỗi đọc file Excel/CSV. Vui lòng kiểm tra lại định dạng.", true);
                 }
@@ -1211,6 +1228,40 @@
         }
 
         const STORAGE_KEY_URL = 'lpbi_gsheet_sync_url';
+        const STORAGE_KEY_COORDS = 'lpbi_risk_map_coords';
+        function loadSavedCoords() {
+            try { return JSON.parse(localStorage.getItem(STORAGE_KEY_COORDS) || '{}'); } catch (e) { return {}; }
+        }
+        function saveCoords(code, lat, lng, source) {
+            try {
+                const all = loadSavedCoords();
+                all[code] = { lat, lng, source: source || (all[code] && all[code].source) || '' };
+                localStorage.setItem(STORAGE_KEY_COORDS, JSON.stringify(all));
+            } catch (e) {}
+        }
+        const STORAGE_KEY_GEOCACHE = 'lpbi_risk_map_geocache';
+        const STORAGE_KEY_AUTO_GEOCODE = 'lpbi_risk_map_auto_geocode';
+        function loadGeocache() {
+            try { return JSON.parse(localStorage.getItem(STORAGE_KEY_GEOCACHE) || '{}'); } catch (e) { return {}; }
+        }
+        function saveGeocache(key, value) {
+            try {
+                const all = loadGeocache();
+                all[key] = value;
+                localStorage.setItem(STORAGE_KEY_GEOCACHE, JSON.stringify(all));
+            } catch (e) {}
+        }
+        function isAutoGeocodeOn() {
+            const el = document.getElementById('toggle-auto-geocode');
+            return el ? el.checked : true;
+        }
+        function saveAutoGeocodePref(on) {
+            try { localStorage.setItem(STORAGE_KEY_AUTO_GEOCODE, on ? '1' : '0'); } catch (e) {}
+            if (on) runBatchGeocoding(true);
+        }
+        function maybeAutoGeocode() {
+            if (isAutoGeocodeOn()) runBatchGeocoding(true);
+        }
 
         function normalizeSheetUrl(rawUrl) {
             let url = rawUrl.trim();
@@ -1289,6 +1340,7 @@
                 applyFilters();
                 fitAllVietnam();
                 showToast(`Đã đồng bộ ${imported.length} hồ sơ trực tiếp từ Google Sheet!`);
+                maybeAutoGeocode();
             } catch (err) {
                 showToast(
                     isAuto
@@ -1317,38 +1369,83 @@
                 : 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/60 font-semibold';
         }
 
-        async function runBatchGeocoding() {
+        // Sinh các biến thể địa chỉ để tra tọa độ: đầy đủ -> từ KCN/CCN -> 3 đoạn cuối -> 2 đoạn cuối
+        function buildAddressQueries(diaDiem) {
+            const clean = String(diaDiem || '').replace(/\s+/g, ' ').trim();
+            if (!clean) return [];
+            const parts = clean.split(',').map(x => x.trim()).filter(Boolean);
+            const queries = [clean];
+            const kcnIdx = parts.findIndex(x => /(khu công nghiệp|kcn|cụm công nghiệp|ccn|khu chế xuất|kcx)/i.test(x));
+            if (kcnIdx > 0) queries.push(parts.slice(kcnIdx).join(', '));
+            if (parts.length > 3) queries.push(parts.slice(-3).join(', '));
+            if (parts.length > 2) queries.push(parts.slice(-2).join(', '));
+            return [...new Set(queries)];
+        }
+
+        let geocodingRunning = false;
+        async function runBatchGeocoding(isAuto = false) {
+            if (geocodingRunning) return;
             const missing = baseRecords.filter(r => !isValidCoords(r.lat, r.lng) && r.diaDiem);
             if (missing.length === 0) {
-                showToast("Tất cả hồ sơ hiện tại đều đã có tọa độ!");
+                if (!isAuto) showToast("Tất cả hồ sơ hiện tại đều đã có tọa độ!");
+                updateMissingCoordsCount();
                 return;
             }
+            geocodingRunning = true;
             const wrap = document.getElementById('geocode-progress-wrap');
             const bar = document.getElementById('geocode-progress-bar');
             const status = document.getElementById('geocode-status-text');
+            const btn = document.getElementById('btn-geocode');
+            if (btn) btn.disabled = true;
             wrap.classList.remove('hidden');
 
-            let success = 0;
+            let exact = 0, approx = 0, failed = 0;
             for (let i = 0; i < missing.length; i++) {
                 const rec = missing[i];
-                status.textContent = `Đang định vị (${i + 1}/${missing.length}): ${rec.maHoSo}...`;
+                status.textContent = `Đang định vị theo địa điểm (${i + 1}/${missing.length}): ${rec.maHoSo}...`;
                 bar.style.width = `${Math.round(((i + 1) / missing.length) * 100)}%`;
-                try {
-                    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&q=${encodeURIComponent(rec.diaDiem)}`;
-                    const res = await fetch(url);
-                    const data = await res.json();
-                    if (data && data.length > 0) {
-                        rec.lat = parseFloat(data[0].lat);
-                        rec.lng = parseFloat(data[0].lon);
-                        success++;
-                    }
-                } catch (e) {}
-                await new Promise(r => setTimeout(r, 1100)); // Tôn trọng rate limit Nominatim
+                const cacheKey = rec.diaDiem.toLowerCase().replace(/\s+/g, ' ').trim();
+                const cached = loadGeocache()[cacheKey];
+                if (cached && isValidCoords(cached.lat, cached.lng)) {
+                    rec.lat = cached.lat; rec.lng = cached.lng; rec.coordSource = cached.source;
+                    saveCoords(rec.maHoSo, rec.lat, rec.lng, rec.coordSource);
+                    if (rec.coordSource.includes('khu vực')) approx++; else exact++;
+                    continue;
+                }
+                const queries = buildAddressQueries(rec.diaDiem);
+                let found = null;
+                for (let qi = 0; qi < queries.length && !found; qi++) {
+                    try {
+                        const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&q=${encodeURIComponent(queries[qi])}`;
+                        const res = await fetch(url);
+                        const data = await res.json();
+                        if (data && data.length > 0) {
+                            found = {
+                                lat: parseFloat(data[0].lat),
+                                lng: parseFloat(data[0].lon),
+                                source: qi === 0 ? 'định vị địa chỉ' : 'định vị khu vực'
+                            };
+                        }
+                    } catch (e) {}
+                    await new Promise(r => setTimeout(r, 1100)); // Tôn trọng rate limit Nominatim
+                }
+                if (found && isValidCoords(found.lat, found.lng)) {
+                    rec.lat = found.lat; rec.lng = found.lng; rec.coordSource = found.source;
+                    saveCoords(rec.maHoSo, rec.lat, rec.lng, rec.coordSource);
+                    saveGeocache(cacheKey, found);
+                    if (found.source.includes('khu vực')) approx++; else exact++;
+                } else {
+                    failed++;
+                }
+                applyFilters();
             }
             wrap.classList.add('hidden');
+            if (btn) btn.disabled = false;
+            geocodingRunning = false;
             applyFilters();
             fitAllVietnam();
-            showToast(`Hoàn tất định vị: thành công ${success}/${missing.length} hồ sơ.`);
+            updateMissingCoordsCount();
+            showToast(`Định vị theo địa điểm: ${exact} đúng địa chỉ, ${approx} theo khu vực (cần kiểm tra lại), ${failed} không tìm thấy.`, failed > 0 && exact + approx === 0);
         }
 
         function exportExcelWithCoords() {
@@ -1420,6 +1517,10 @@
         }
 
         window.onload = function() {
+            try {
+                const pref = localStorage.getItem(STORAGE_KEY_AUTO_GEOCODE);
+                if (pref !== null) document.getElementById('toggle-auto-geocode').checked = pref === '1';
+            } catch (e) {}
             initMap();
             window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
             try {
