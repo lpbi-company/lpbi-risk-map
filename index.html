@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LPBI — Bản đồ Tích tụ Rủi ro & Danh mục Thẩm định (TSKT&HH)</title>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        navy: {
+                            950: '#070d19',
+                            900: '#0b1426',
+                            850: '#101c33',
+                            800: '#162440',
+                            700: '#1f3358'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Leaflet.js CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- SheetJS (xlsx) CDN -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+
+    <style>
+        /* Custom Scrollbar for Dark Enterprise UI */
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: #0b1426; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        #map { width: 100%; height: 100%; z-index: 10; background: #0b1426; }
+
+        /* Nhãn mã hồ sơ trên bản đồ */
+        .policy-label {
+            background: rgba(11, 20, 38, 0.9);
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+            white-space: nowrap;
+        }
+        .policy-label::before { display: none; }
+
+        /* Hiệu ứng nhịp đập cho tâm quét */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.75); opacity: 0.9; }
+            100% { transform: scale(2.4); opacity: 0; }
+        }
+        .target-pin-pulse { position: relative; width: 16px; height: 16px; }
+        .target-pin-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -6px;
+            border-radius: 50%;
+            background-color: rgba(56, 189, 248, 0.55);
+            animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+        .target-pin-core {
+            position: relative;
+            width: 16px;
+            height: 16px;
+            background-color: #0284c7;
+            border: 2.5px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+        }
+
+        /* Tùy chỉnh Leaflet Control Layers cho đẹp trên nền tối */
+        .leaflet-control-layers {
+            background: rgba(11, 20, 38, 0.92) !important;
+            color: #e2e8f0 !important;
+            border: 1px solid #334155 !important;
+            border-radius: 10px !important;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.4) !important;
+            font-family: 'Inter', sans-serif !important;
+            font-size: 11px !important;
+        }
+        .leaflet-control-layers-expanded { padding: 8px 12px !important; }
+    </style>
+</head>
+<body class="bg-navy-950 text-slate-100 font-sans antialiased overflow-hidden h-screen w-screen flex flex-col">
+
+    <!-- ==================== HEADER & 4 THẺ KPI ==================== -->
+    <header class="bg-navy-900 border-b border-slate-800 px-4 py-2.5 shrink-0 z-30 shadow-md">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+            <!-- Brand Title -->
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-lg border border-sky-400/30 shrink-0">
+                        <span class="font-extrabold text-xs tracking-tighter text-white">LPBI</span>
+                    </div>
+                    <div>
+                        <h1 class="text-sm sm:text-base font-bold text-white tracking-tight leading-tight">
+                            LPBI <span class="text-slate-500 font-normal">|</span> Bản đồ Tích tụ Rủi ro & Quản trị TSKT&HH
+                        </h1>
+                        <div class="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
+                            <span>Đồng bộ Sheet: <strong class="text-sky-400 font-medium">Theo_Doi_Dich_Vu</strong></span>
+                            <span class="hidden sm:inline">•</span>
+                            <span class="hidden sm:inline-flex items-center gap-1 text-emerald-400">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                                Xử lý cục bộ 100%
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4 Thẻ KPI (Đồng bộ trực tiếp theo danh sách đang hiển thị) -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 xl:w-[680px]">
+                <div class="bg-navy-850 border border-slate-800 rounded-xl px-3 py-1.5 flex flex-col justify-center">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Tổng dịch vụ</span>
+                    <div class="flex items-baseline gap-1.5 mt-0.5">
+                        <span id="kpi-count" class="text-base font-extrabold text-white">0</span>
+                        <span class="text-[10px] text-slate-400">hồ sơ</span>
+                    </div>
+                </div>
+                <div class="bg-navy-850 border border-slate-800 rounded-xl px-3 py-1.5 flex flex-col justify-center">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">STBH phần đồng LPBI</span>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="kpi-stbh" class="text-base font-extrabold text-sky-400">0</span>
+                        <span class="text-[10px] text-slate-400">Tỷ VND</span>
+                    </div>
+                </div>
+                <div class="bg-navy-850 border border-slate-800 rounded-xl px-3 py-1.5 flex flex-col justify-center">
+                    <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Phí BH LPBI (chưa VAT)</span>
+                    <div class="flex items-baseline gap-1 mt-0.5">
+                        <span id="kpi-phi" class="text-base font-extrabold text-emerald-400">0</span>
+                        <span class="text-[10px] text-slate-400">Triệu</span>
+                    </div>
+                </div>
+                <div class="bg-navy-850 border border-red-900/50 rounded-xl px-3 py-1.5 flex flex-col justify-center">
+                    <span class="text-[10px] uppercase tracking-wider text-red-300/90 font-semibold">RR Cao (>60đ) / Cờ đỏ</span>
+                    <div class="flex items-baseline gap-1.5 mt-0.5">
+                        <span id="kpi-high-risk" class="text-base font-extrabold text-red-400">0</span>
+                        <span class="text-[10px] text-slate-400">ca /</span>
+                        <span id="kpi-red-flags" class="text-sm font-extrabold text-amber-400">0</span>
+                        <span class="text-[10px] text-slate-400">cờ đỏ</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN WORKSPACE ==================== -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- SIDEBAR TRÁI -->
+        <aside class="w-full lg:w-[410px] xl:w-[430px] bg-navy-900 border-r border-slate-800 flex flex-col h-[48vh] lg:h-full shrink-0 z-20">
+            <!-- 3 Tabs điều hướng -->
+            <div class="grid grid-cols-3 bg-navy-950 border-b border-slate-800 p-1.5 gap-1 shrink-0 text-[11px] font-semibold">
+                <button onclick="switchTab('portfolio')" id="tab-btn-portfolio" class="py-2 px-2 rounded-lg bg-sky-600 text-white shadow transition-all">
+                    Danh mục & Soi
+                </button>
+                <button onclick="switchTab('radius')" id="tab-btn-radius" class="py-2 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-all">
+                    Quét Tích tụ
+                </button>
+                <button onclick="switchTab('sync')" id="tab-btn-sync" class="py-2 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-all">
+                    Đồng bộ Sheet
+                </button>
+            </div>
+
+            <!-- Nội dung cuộn Sidebar -->
+            <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+
+                <!-- ==================== TAB 1: DANH MỤC & SOI NHANH ==================== -->
+                <div id="tab-portfolio" class="space-y-3">
+                    <!-- Thanh tìm kiếm & Toàn quốc -->
+                    <div class="flex gap-2">
+                        <div class="relative flex-1">
+                            <input type="text" id="filter-search" oninput="applyFilters()" placeholder="Tìm NĐBH, Mã HS, Địa điểm..." class="w-full bg-navy-850 border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none">
+                            <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        </div>
+                        <button onclick="fitAllVietnam()" class="px-3 py-2 bg-navy-800 hover:bg-navy-700 border border-slate-700 text-sky-300 rounded-xl text-xs font-semibold shrink-0 transition-colors" title="Thu phóng xem toàn bộ các điểm trên cả nước">
+                            Toàn quốc
+                        </button>
+                    </div>
+
+                    <!-- Bộ lọc Dropdown -->
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <select id="filter-chinhanh" onchange="applyFilters()" class="bg-navy-850 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-200 outline-none focus:border-sky-500">
+                            <option value="ALL">Mọi Chi nhánh</option>
+                        </select>
+                        <select id="filter-mucrr" onchange="applyFilters()" class="bg-navy-850 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-200 outline-none focus:border-sky-500">
+                            <option value="ALL">Mọi mức RR</option>
+                            <option value="Cao">RR Cao (>60đ)</option>
+                            <option value="Trung bình">RR Trung bình</option>
+                            <option value="Thấp">RR Thấp</option>
+                        </select>
+                        <select id="filter-ketluan" onchange="applyFilters()" class="bg-navy-850 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-slate-200 outline-none focus:border-sky-500">
+                            <option value="ALL">Mọi kết luận</option>
+                        </select>
+                    </div>
+
+                    <!-- Nút gạt Chỉ hiện ca có Cờ đỏ / Báo tái -->
+                    <label class="flex items-center justify-between bg-navy-850 border border-slate-800 rounded-xl px-3 py-2 cursor-pointer hover:border-red-500/40 transition-colors">
+                        <span class="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                            Chỉ hiện ca có Cờ đỏ / Báo tái
+                        </span>
+                        <input type="checkbox" id="filter-redflag-only" onchange="applyFilters()" class="w-4 h-4 accent-red-500 rounded cursor-pointer">
+                    </label>
+
+                    <!-- Danh sách thẻ dịch vụ -->
+                    <div id="portfolio-list" class="space-y-2.5">
+                        <!-- Render by JS -->
+                    </div>
+                </div>
+
+                <!-- ==================== TAB 2: QUÉT TÍCH TỤ (RADIUS) ==================== -->
+                <div id="tab-radius" class="hidden space-y-3.5">
+                    <!-- Thẻ Kết quả Phân tích Tích tụ -->
+                    <div id="scan-alert-box" class="rounded-xl border p-3.5 bg-emerald-950/50 border-emerald-700/60 transition-all">
+                        <div class="flex items-center justify-between gap-2">
+                            <span id="scan-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white">AN TOÀN</span>
+                            <button onclick="copyAccumulationSummary()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-navy-900/90 hover:bg-navy-800 border border-slate-600 text-sky-300 text-[11px] font-semibold transition-colors">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                                Copy kết luận
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2 mt-3 bg-navy-950/60 rounded-lg p-2.5 text-center border border-white/5">
+                            <div>
+                                <div class="text-[10px] text-slate-400">Hiện hữu (<span id="scan-count">0</span>)</div>
+                                <div id="scan-existing" class="text-xs font-bold text-slate-100 mt-0.5">0 Tỷ</div>
+                            </div>
+                            <div class="border-x border-slate-800">
+                                <div class="text-[10px] text-slate-400">Nhận thêm</div>
+                                <div id="scan-new" class="text-xs font-bold text-sky-400 mt-0.5">0 Tỷ</div>
+                            </div>
+                            <div>
+                                <div class="text-[10px] text-slate-400">Tổng tích tụ</div>
+                                <div id="scan-total" class="text-sm font-extrabold text-white mt-0.5">0 Tỷ</div>
+                            </div>
+                        </div>
+
+                        <p id="scan-message" class="text-[11px] text-emerald-200/90 mt-2.5 leading-relaxed">
+                            Chọn 1 hồ sơ hoặc click bất kỳ điểm nào trên bản đồ để quét tích tụ.
+                        </p>
+                    </div>
+
+                    <!-- Điều khiển Tâm quét & Bán kính -->
+                    <div class="bg-navy-850 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                        <div class="flex items-center justify-between text-[11px]">
+                            <span class="font-bold text-slate-300 uppercase tracking-wider">Tâm quét & Bán kính</span>
+                            <span id="scan-coords-label" class="font-mono text-sky-400 text-[10px]">10.9686, 106.9053</span>
+                        </div>
+
+                        <!-- Slider bán kính -->
+                        <div>
+                            <div class="flex justify-between items-center mb-1">
+                                <span class="text-[11px] text-slate-400">Bán kính quét (Haversine)</span>
+                                <span id="radius-value-label" class="text-xs font-bold text-sky-300 bg-sky-950 px-2 py-0.5 rounded border border-sky-800">500 m</span>
+                            </div>
+                            <input type="range" id="radius-slider" min="0.3" max="20" step="0.1" value="0.5" oninput="updateRadius(this.value)" class="w-full accent-sky-500 cursor-pointer">
+                            <!-- Các nút chọn nhanh đặc thù bảo hiểm -->
+                            <div class="grid grid-cols-4 gap-1.5 mt-2">
+                                <button onclick="setQuickRadius(0.3)" class="py-1.5 text-[11px] font-semibold rounded-lg bg-navy-900 border border-slate-700 hover:border-sky-500 hover:text-sky-300 transition-colors">300m</button>
+                                <button onclick="setQuickRadius(0.5)" class="py-1.5 text-[10px] font-bold rounded-lg bg-sky-900/50 border border-sky-600 text-sky-200 hover:bg-sky-800/60 transition-colors" title="Chuẩn NMA 2921">500m (NMA)</button>
+                                <button onclick="setQuickRadius(2)" class="py-1.5 text-[11px] font-semibold rounded-lg bg-navy-900 border border-slate-700 hover:border-sky-500 hover:text-sky-300 transition-colors">2km</button>
+                                <button onclick="setQuickRadius(5)" class="py-1.5 text-[11px] font-semibold rounded-lg bg-navy-900 border border-slate-700 hover:border-sky-500 hover:text-sky-300 transition-colors">5km</button>
+                            </div>
+                        </div>
+
+                        <!-- STBH giả định & Ngưỡng cảnh báo -->
+                        <div class="grid grid-cols-3 gap-2 pt-1">
+                            <div>
+                                <label class="block text-[10px] text-slate-400 mb-1">STBH mới (Tỷ)</label>
+                                <input type="number" id="input-new-stbh" value="0" min="0" step="1" oninput="runAccumulationScan()" class="w-full bg-navy-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-sky-400 outline-none focus:border-sky-500">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-amber-400/90 mb-1">Ngưỡng Vàng (Tỷ)</label>
+                                <input type="number" id="input-warn-threshold" value="50" min="1" step="5" oninput="runAccumulationScan()" class="w-full bg-navy-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-amber-300 outline-none focus:border-amber-500">
+                            </div>
+                            <div>
+                                <label class="block text-[10px] text-red-400/90 mb-1">Ngưỡng Đỏ (Tỷ)</label>
+                                <input type="number" id="input-danger-threshold" value="100" min="1" step="10" oninput="runAccumulationScan()" class="w-full bg-navy-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-red-400 outline-none focus:border-red-500">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Danh sách hồ sơ trùng vùng -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Hồ sơ nằm trong vòng tròn quét</h3>
+                            <span class="text-[10px] text-slate-500">Sắp theo khoảng cách</span>
+                        </div>
+                        <div id="overlap-list" class="space-y-2">
+                            <!-- Render by JS -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ==================== TAB 3: ĐỒNG BỘ GOOGLE SHEET ==================== -->
+                <div id="tab-sync" class="hidden space-y-3.5">
+                    <!-- Công tắc 3 hồ sơ mô phỏng quanh P. Hố Nai -->
+                    <div class="bg-amber-950/30 border border-amber-700/50 rounded-xl p-3">
+                        <label class="flex items-center justify-between gap-2 cursor-pointer">
+                            <div>
+                                <div class="text-xs font-bold text-amber-300">Bật 3 hồ sơ mô phỏng quanh P. Hố Nai</div>
+                                <div class="text-[10px] text-amber-200/70 mt-0.5">Mặc định TẮT. Bật lên để test cảnh báo tích tụ quanh khu vực mô phỏng.</div>
+                            </div>
+                            <input type="checkbox" id="toggle-mock-honai" onchange="toggleMockHoNai(this.checked)" class="w-4 h-4 accent-amber-500 shrink-0 cursor-pointer">
+                        </label>
+                    </div>
+
+                    <!-- Kéo thả file Excel / CSV xuất từ Google Sheet -->
+                    <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-sky-500 rounded-xl p-5 text-center bg-navy-850 hover:bg-navy-800/80 transition-all cursor-pointer">
+                        <input type="file" id="sheet-file-input" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleFileInput(event)">
+                        <svg class="w-8 h-8 text-sky-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+                        <p class="text-xs font-bold text-slate-200">Kéo-thả file .xlsx / .csv từ Google Sheet</p>
+                        <p class="text-[10px] text-slate-400 mt-1">Tự động nhận diện dòng tiêu đề & 28 cột tab <code class="text-sky-300">Theo_Doi_Dich_Vu</code></p>
+                    </div>
+
+                    <!-- Dán link Google Sheet Publish as CSV hoặc Apps Script -->
+                    <div class="bg-navy-850 border border-slate-800 rounded-xl p-3 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <label class="block text-[11px] font-semibold text-slate-300">Link Google Sheet (CSV hoặc Apps Script)</label>
+                            <span id="saved-link-badge" class="hidden text-[10px] text-emerald-400 font-semibold">✓ Đã lưu tự động</span>
+                        </div>
+                        <div class="flex gap-1.5">
+                            <input type="url" id="gsheet-csv-url" placeholder="https://docs.google.com/spreadsheets/d/.../pub?output=csv" class="flex-1 bg-navy-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 outline-none focus:border-sky-500">
+                            <button onclick="fetchGoogleSheetCsv(false)" id="btn-fetch-csv" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-[11px] font-semibold shrink-0 transition-colors">Tải</button>
+                        </div>
+                        <div class="flex items-center justify-between text-[10px] text-slate-400">
+                            <span>Tự nhớ link & tự đồng bộ khi mở web</span>
+                            <button onclick="clearSavedSheetUrl()" class="text-slate-400 hover:text-red-400 underline">Xóa link đã lưu</button>
+                        </div>
+                    </div>
+
+                    <!-- Geocoding tự động bằng Nominatim -->
+                    <div class="bg-navy-850 border border-slate-800 rounded-xl p-3 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-semibold text-slate-300">Định vị địa chỉ chưa có tọa độ</span>
+                            <span id="missing-coords-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-semibold">0 chưa có tọa độ</span>
+                        </div>
+                        <button onclick="runBatchGeocoding()" id="btn-geocode" class="w-full py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/></svg>
+                            Tự động định vị địa chỉ (Nominatim)
+                        </button>
+                        <div id="geocode-progress-wrap" class="hidden space-y-1">
+                            <div class="w-full bg-navy-950 rounded-full h-1.5 overflow-hidden">
+                                <div id="geocode-progress-bar" class="bg-indigo-400 h-1.5 transition-all" style="width: 0%"></div>
+                            </div>
+                            <div id="geocode-status-text" class="text-[10px] text-indigo-300 text-center">Đang định vị...</div>
+                        </div>
+                    </div>
+
+                    <!-- Xuất lại file Excel kèm Vĩ độ / Kinh độ -->
+                    <button onclick="exportExcelWithCoords()" class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow flex items-center justify-center gap-2 transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                        Xuất lại file Excel kèm Vĩ độ / Kinh độ
+                    </button>
+                </div>
+
+            </div>
+        </aside>
+
+        <!-- KHU VỰC BẢN ĐỒ & BRIEF v3.12 DRAWER -->
+        <main class="flex-1 relative h-[52vh] lg:h-full w-full">
+            <div id="map"></div>
+
+            <!-- Thanh thông báo chế độ chỉnh tọa độ tay -->
+            <div id="relocate-banner" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-amber-500 text-slate-950 px-4 py-2 rounded-xl shadow-2xl text-xs font-bold flex items-center gap-3 border-2 border-white">
+                <span>🎯 Click lên vị trí chính xác trên bản đồ để cập nhật tọa độ cho <span id="relocate-target-code"></span></span>
+                <button onclick="cancelRelocateMode()" class="px-2 py-0.5 bg-slate-900 text-white rounded-md text-[11px] hover:bg-slate-800">Hủy</button>
+            </div>
+
+            <!-- Chú giải màu sắc góc dưới trái -->
+            <div class="absolute bottom-4 left-3 z-[400] bg-navy-900/90 backdrop-blur border border-slate-700/80 px-3 py-2 rounded-xl shadow-lg text-[10px] text-slate-300">
+                <div class="font-bold text-slate-200 mb-1">Mức rủi ro & Cờ đỏ</div>
+                <div class="flex items-center gap-3">
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/60"></span> Cao (>60đ / Cờ đỏ)</span>
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 border border-white/60"></span> TB (35-60đ)</span>
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white/60"></span> Thấp (<35đ)</span>
+                </div>
+            </div>
+
+            <!-- DRAWER / PANEL CHI TIẾT CHUẨN BRIEF v3.12 (Góc dưới phải) -->
+            <div id="brief-drawer" class="hidden absolute bottom-4 right-3 z-[450] w-[92vw] sm:w-[440px] max-h-[75vh] bg-navy-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all">
+                <!-- Drawer Header -->
+                <div class="px-4 py-2.5 bg-navy-950 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="brief-code" class="px-2 py-0.5 rounded bg-sky-600 text-white text-[11px] font-bold shrink-0">TSKT-2026-001</span>
+                        <span id="brief-cat" class="px-2 py-0.5 rounded bg-red-900/80 border border-red-500/50 text-red-200 text-[10px] font-bold shrink-0">CAT 5</span>
+                        <span class="text-[10px] text-slate-400 truncate">Brief v3.12</span>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                        <button onclick="toggleBriefCollapse()" id="btn-collapse-brief" class="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800" title="Thu gọn / Mở rộng">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                        </button>
+                        <button onclick="closeBriefDrawer()" class="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800" title="Đóng">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Drawer Body -->
+                <div id="brief-body" class="p-3.5 overflow-y-auto space-y-2.5 text-xs">
+                    <div>
+                        <h3 id="brief-ndbh" class="text-sm font-bold text-white leading-snug"></h3>
+                        <p id="brief-diadiem" class="text-[11px] text-slate-400 mt-0.5"></p>
+                        <div class="flex flex-wrap gap-1.5 mt-1.5 text-[10px]">
+                            <span id="brief-chinhanh" class="px-2 py-0.5 rounded bg-slate-800 text-sky-300 font-medium"></span>
+                            <span id="brief-loaihinh" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300"></span>
+                            <span id="brief-trangthai" class="px-2 py-0.5 rounded bg-indigo-950 border border-indigo-700/60 text-indigo-300 font-medium"></span>
+                        </div>
+                    </div>
+
+                    <!-- Khối Tài chính & Điểm RR -->
+                    <div class="grid grid-cols-3 gap-2 bg-navy-950/70 p-2.5 rounded-xl border border-slate-800">
+                        <div>
+                            <div class="text-[10px] text-slate-400">STBH LPBI</div>
+                            <div id="brief-stbh" class="text-xs font-extrabold text-sky-400 mt-0.5"></div>
+                        </div>
+                        <div class="border-x border-slate-800 px-2">
+                            <div class="text-[10px] text-slate-400">Phí LPBI (<span id="brief-tylephi"></span>)</div>
+                            <div id="brief-phi" class="text-xs font-extrabold text-emerald-400 mt-0.5"></div>
+                        </div>
+                        <div class="pl-1">
+                            <div class="text-[10px] text-slate-400">Điểm RR / Cờ đỏ</div>
+                            <div class="text-xs font-extrabold mt-0.5 flex items-center gap-1">
+                                <span id="brief-diemrr" class="text-red-400"></span>
+                                <span class="text-slate-500">/</span>
+                                <span id="brief-codo" class="text-amber-400"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chi tiết kỹ thuật -->
+                    <div class="space-y-1.5 text-[11px] leading-relaxed">
+                        <div class="bg-navy-850/80 p-2 rounded-lg border border-slate-800/80">
+                            <span class="font-bold text-slate-300">Ngành nghề:</span> <span id="brief-nganhnghe" class="text-slate-300"></span>
+                        </div>
+                        <div class="bg-navy-850/80 p-2 rounded-lg border border-slate-800/80">
+                            <span class="font-bold text-slate-300">Mức khấu trừ (MKT):</span> <span id="brief-mkt" class="text-sky-200"></span>
+                        </div>
+                        <div class="bg-navy-850/80 p-2 rounded-lg border border-slate-800/80">
+                            <span class="font-bold text-amber-300">Sàng lọc NatCat (5.3.3):</span> <span id="brief-natcat" class="text-slate-300"></span>
+                        </div>
+                        <div class="bg-red-950/30 p-2 rounded-lg border border-red-900/50">
+                            <div class="font-bold text-red-300">Tái BH: <span id="brief-ketluantai" class="underline"></span></div>
+                            <div id="brief-lydobaotai" class="text-slate-300 mt-0.5"></div>
+                        </div>
+                        <div class="bg-navy-850/80 p-2 rounded-lg border border-slate-800/80">
+                            <div class="flex items-center justify-between mb-0.5">
+                                <span class="font-bold text-sky-300">Đề xuất: <span id="brief-ketluandexuat"></span></span>
+                                <span id="brief-tinhtrang" class="text-[10px] text-amber-300 font-semibold"></span>
+                            </div>
+                            <p id="brief-ghichu" class="text-slate-300"></p>
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                        <button onclick="scan500mAtSelected()" class="py-2 px-3 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5">
+                            🎯 Quét bán kính 500m tại đây
+                        </button>
+                        <button onclick="startRelocateSelected()" class="py-2 px-3 bg-navy-800 hover:bg-navy-700 border border-slate-600 text-amber-300 rounded-xl text-[11px] font-bold transition-colors flex items-center justify-center gap-1.5">
+                            📍 Chỉnh lại tọa độ điểm này
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toast" class="fixed bottom-5 right-5 z-[1100] transform translate-y-24 opacity-0 transition-all duration-300 bg-slate-900 border border-slate-700 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2.5 max-w-sm">
+        <span id="toast-icon" class="text-emerald-400 font-bold">✓</span>
+        <span id="toast-text">Thông báo</span>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. DỮ LIỆU TẢI ĐỘNG TỪ SHEET Theo_Doi_Dich_Vu (không nạp sẵn hồ sơ thật)
+        // ==========================================
+        const REAL_RECORDS = []; // Dữ liệu thật tải động từ Google Sheet khi đồng bộ, không nạp sẵn vào mã nguồn công khai
+
+        // 3 Hồ sơ mô phỏng quanh P. Hố Nai (Mặc định TẮT) để test tích tụ 500m / 2km
+        const MOCK_HONAI_RECORDS = [
+            {
+                maHoSo: "MOCK-HN-01",
+                ngayTiepNhan: "11/12/2026",
+                chiNhanh: "CN Đồng Nai",
+                nghiepVu: "Tài sản",
+                loaiHinh: "Cháy, nổ bắt buộc (CNBB) [Mô phỏng]",
+                ndbh: "[MÔ PHỎNG] XƯỞNG CHẾ BIẾN GỖ & VÁN ÉP HỐ NAI",
+                diaDiem: "Khu phố 4, Phường Hố Nai, TP. Biên Hòa, Đồng Nai",
+                nganhNghe: "Sản xuất ván ép & đồ gỗ nội thất",
+                cat: "CAT 5",
+                tongStbh: 45000000000,
+                tyLeDong: 100,
+                stbhLpbi: 45000000000,
+                tyLePhi: "0,350%",
+                phiLpbi: 157500000,
+                mkt: "10% STBH/vụ",
+                ketLuanTai: "Hiệp đồng tự động",
+                lyDoBaoTai: "Hồ sơ mô phỏng kiểm tra tích tụ vùng Hố Nai",
+                diemRR: 78.0,
+                mucRuiRo: "Cao",
+                soCoDo: 1,
+                natCat: "Ngập úng đô thị: Trung bình (3/5)",
+                tinhTrangHoSo: "Đầy đủ",
+                ketLuanDeXuat: "Nhận có điều kiện",
+                ghiChu: "Dữ liệu mô phỏng cách điểm quét mặc định ~280m để test cảnh báo tích tụ NMA 2921 (500m).",
+                trangThai: "Mô phỏng",
+                lat: 10.9704,
+                lng: 106.9071,
+                isReal: false,
+                isMockHoNai: true
+            },
+            {
+                maHoSo: "MOCK-HN-02",
+                ngayTiepNhan: "11/12/2026",
+                chiNhanh: "CN Tân Sơn Nhất",
+                nghiepVu: "Tài sản",
+                loaiHinh: "Tài sản mọi rủi ro [Mô phỏng]",
+                ndbh: "[MÔ PHỎNG] KHO BAO BÌ CARTON & NHỰA BIÊN HÒA",
+                diaDiem: "Khu phố 5, Phường Hố Nai, TP. Biên Hòa, Đồng Nai",
+                nganhNghe: "Kho chứa bao bì giấy & hạt nhựa",
+                cat: "CAT 4",
+                tongStbh: 58000000000,
+                tyLeDong: 100,
+                stbhLpbi: 58000000000,
+                tyLePhi: "0,220%",
+                phiLpbi: 127600000,
+                mkt: "10% tổn thất, tối thiểu 50tr/vụ",
+                ketLuanTai: "Hiệp đồng tự động",
+                lyDoBaoTai: "Hồ sơ mô phỏng kiểm tra tích tụ vùng Hố Nai",
+                diemRR: 54.0,
+                mucRuiRo: "Trung bình",
+                soCoDo: 0,
+                natCat: "Trung bình (3/5)",
+                tinhTrangHoSo: "Đầy đủ",
+                ketLuanDeXuat: "Chấp nhận",
+                ghiChu: "Dữ liệu mô phỏng cách điểm quét mặc định ~420m (nằm trong bán kính 500m).",
+                trangThai: "Mô phỏng",
+                lat: 10.9658,
+                lng: 106.9026,
+                isReal: false,
+                isMockHoNai: true
+            },
+            {
+                maHoSo: "MOCK-HN-03",
+                ngayTiepNhan: "12/12/2026",
+                chiNhanh: "CN Đồng Nai",
+                nghiepVu: "Tài sản",
+                loaiHinh: "Tài sản mọi rủi ro [Mô phỏng]",
+                ndbh: "[MÔ PHỎNG] NHÀ MÁY CƠ KHÍ CHÍNH XÁC TÂN BIÊN",
+                diaDiem: "Phường Tân Biên, TP. Biên Hòa, Đồng Nai",
+                nganhNghe: "Gia công cơ khí kim loại",
+                cat: "CAT 2",
+                tongStbh: 25000000000,
+                tyLeDong: 100,
+                stbhLpbi: 25000000000,
+                tyLePhi: "0,120%",
+                phiLpbi: 30000000,
+                mkt: "20tr/vụ",
+                ketLuanTai: "Hiệp đồng tự động",
+                lyDoBaoTai: "Không",
+                diemRR: 28.0,
+                mucRuiRo: "Thấp",
+                soCoDo: 0,
+                natCat: "Thấp (2/5)",
+                tinhTrangHoSo: "Đầy đủ",
+                ketLuanDeXuat: "Chấp nhận",
+                ghiChu: "Dữ liệu mô phỏng cách điểm quét mặc định ~1.4km (nằm trong bán kính 2km).",
+                trangThai: "Mô phỏng",
+                lat: 10.9765,
+                lng: 106.8950,
+                isReal: false,
+                isMockHoNai: true
+            }
+        ];
+
+        // Trạng thái toàn cục
+        let baseRecords = [...REAL_RECORDS];
+        let includeMockHoNai = false;
+        let filteredRecords = [];
+        let selectedRecordCode = null;
+        let relocatingCode = null;
+
+        let map, markerLayer, targetMarker, scanCircle;
+        let markerByCode = new Map();
+
+        // Tâm quét mặc định (10.9686, 106.9053), bán kính 500m
+        let scanState = { lat: 10.9686, lng: 106.9053, radiusKm: 0.5 };
+        let lastScanSummary = {};
+
+        // ==========================================
+        // 2. KHỞI TẠO BẢN ĐỒ LEAFLET (KHÔNG ĐÒI API KEY)
+        // ==========================================
+        function initMap() {
+            const googleStreets = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+                attribution: '&copy; Google Maps',
+                maxZoom: 20
+            });
+            const googleHybrid = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+                attribution: '&copy; Google Satellite Hybrid',
+                maxZoom: 20
+            });
+            const osmStandard = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors',
+                maxZoom: 19
+            });
+            const esriSatellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Tiles &copy; Esri &mdash; Ảnh vệ tinh thực địa',
+                maxZoom: 19
+            });
+
+            map = L.map('map', {
+                center: [15.8, 106.5],
+                zoom: 6,
+                layers: [googleStreets]
+            });
+
+            L.control.layers({
+                "Bản đồ Google Maps": googleStreets,
+                "Vệ tinh + Tên đường (Google)": googleHybrid,
+                "Bản đồ OpenStreetMap": osmStandard,
+                "Ảnh vệ tinh thực địa (Esri)": esriSatellite
+            }, null, { position: 'topright', collapsed: false }).addTo(map);
+
+            markerLayer = L.layerGroup().addTo(map);
+
+            map.on('click', function(e) {
+                if (relocatingCode) {
+                    finishRelocate(relocatingCode, e.latlng.lat, e.latlng.lng);
+                    return;
+                }
+                setScanCenter(e.latlng.lat, e.latlng.lng);
+            });
+
+            populateFilterDropdowns();
+            applyFilters();
+            updateScanVisuals();
+            runAccumulationScan();
+            fitAllVietnam();
+        }
+
+        function getActiveDataset() {
+            return includeMockHoNai ? [...baseRecords, ...MOCK_HONAI_RECORDS] : [...baseRecords];
+        }
+
+        // ==========================================
+        // 3. BỘ LỌC, KPI & DANH SÁCH
+        // ==========================================
+        function populateFilterDropdowns() {
+            const all = getActiveDataset();
+            const cnSet = [...new Set(all.map(r => r.chiNhanh).filter(Boolean))];
+            const klSet = [...new Set(all.map(r => r.ketLuanDeXuat).filter(Boolean))];
+
+            const cnSelect = document.getElementById('filter-chinhanh');
+            const prevCn = cnSelect.value;
+            cnSelect.innerHTML = `<option value="ALL">Mọi Chi nhánh</option>` + cnSet.map(v => `<option value="${v}">${v}</option>`).join('');
+            if (cnSet.includes(prevCn)) cnSelect.value = prevCn;
+
+            const klSelect = document.getElementById('filter-ketluan');
+            const prevKl = klSelect.value;
+            klSelect.innerHTML = `<option value="ALL">Mọi kết luận</option>` + klSet.map(v => `<option value="${v}">${v}</option>`).join('');
+            if (klSet.includes(prevKl)) klSelect.value = prevKl;
+        }
+
+        function isRedRisk(r) {
+            return (Number(r.diemRR) > 60) || (Number(r.soCoDo) > 0) || String(r.ketLuanTai || '').toLowerCase().includes('cờ đỏ');
+        }
+
+        function getRiskColor(r) {
+            if (isRedRisk(r)) return { fill: '#ef4444', stroke: '#fca5a5', badge: 'bg-red-950/80 text-red-300 border-red-700/60' };
+            if (Number(r.diemRR) >= 35) return { fill: '#f59e0b', stroke: '#fde68a', badge: 'bg-amber-950/80 text-amber-300 border-amber-700/60' };
+            return { fill: '#10b981', stroke: '#a7f3d0', badge: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60' };
+        }
+
+        function applyFilters() {
+            const q = document.getElementById('filter-search').value.trim().toLowerCase();
+            const cn = document.getElementById('filter-chinhanh').value;
+            const muc = document.getElementById('filter-mucrr').value;
+            const kl = document.getElementById('filter-ketluan').value;
+            const redOnly = document.getElementById('filter-redflag-only').checked;
+
+            const all = getActiveDataset();
+            filteredRecords = all.filter(r => {
+                const matchQ = !q || `${r.maHoSo} ${r.ndbh} ${r.diaDiem} ${r.chiNhanh}`.toLowerCase().includes(q);
+                const matchCn = cn === 'ALL' || r.chiNhanh === cn;
+                const matchMuc = muc === 'ALL' || String(r.mucRuiRo).toLowerCase() === muc.toLowerCase();
+                const matchKl = kl === 'ALL' || r.ketLuanDeXuat === kl;
+                const matchRed = !redOnly || isRedRisk(r) || String(r.ketLuanTai || '').toLowerCase().includes('fac') || String(r.ketLuanTai || '').toLowerCase().includes('báo tái');
+                return matchQ && matchCn && matchMuc && matchKl && matchRed;
+            });
+
+            updateKPIs();
+            renderPortfolioList();
+            renderMarkersOnMap();
+            runAccumulationScan();
+            updateMissingCoordsCount();
+        }
+
+        function updateKPIs() {
+            const count = filteredRecords.length;
+            const totalStbhVnd = filteredRecords.reduce((s, r) => s + (Number(r.stbhLpbi) || 0), 0);
+            const totalPhiVnd = filteredRecords.reduce((s, r) => s + (Number(r.phiLpbi) || 0), 0);
+            const highRiskCount = filteredRecords.filter(r => Number(r.diemRR) > 60).length;
+            const totalRedFlags = filteredRecords.reduce((s, r) => s + (Number(r.soCoDo) || 0), 0);
+
+            document.getElementById('kpi-count').textContent = count;
+            document.getElementById('kpi-stbh').textContent = formatNum(totalStbhVnd / 1e9, 2);
+            document.getElementById('kpi-phi').textContent = formatNum(totalPhiVnd / 1e6, 2);
+            document.getElementById('kpi-high-risk').textContent = highRiskCount;
+            document.getElementById('kpi-red-flags').textContent = totalRedFlags;
+        }
+
+        function renderPortfolioList() {
+            const container = document.getElementById('portfolio-list');
+            if (filteredRecords.length === 0) {
+                container.innerHTML = `<div class="text-center py-8 bg-navy-850 rounded-xl border border-dashed border-slate-700 text-xs text-slate-400">Không có hồ sơ nào khớp điều kiện lọc.</div>`;
+                return;
+            }
+
+            container.innerHTML = filteredRecords.map(r => {
+                const style = getRiskColor(r);
+                const isSelected = r.maHoSo === selectedRecordCode;
+                const hasCoords = isValidCoords(r.lat, r.lng);
+                return `
+                    <div onclick="selectRecord('${r.maHoSo}')" class="p-3 rounded-xl border cursor-pointer transition-all ${isSelected ? 'bg-navy-800 border-sky-500 shadow-lg ring-1 ring-sky-500/40' : 'bg-navy-850 border-slate-800 hover:border-slate-600'}">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[11px] font-bold text-sky-400 font-mono">${r.maHoSo}</span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">${r.cat || 'N/A'}</span>
+                                ${r.isMockHoNai ? '<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-900/70 text-amber-300 font-bold">MÔ PHỎNG</span>' : ''}
+                            </div>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border ${style.badge}">
+                                ${r.diemRR ? r.diemRR + 'đ' : r.mucRuiRo} ${r.soCoDo > 0 ? '• ' + r.soCoDo + ' 🚩' : ''}
+                            </span>
+                        </div>
+                        <div class="text-xs font-bold text-white mt-1.5 leading-snug">${r.ndbh}</div>
+                        <div class="text-[11px] text-slate-400 mt-1 truncate" title="${r.diaDiem}">📍 ${r.diaDiem}</div>
+                        <div class="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+                            <span class="text-slate-400">${r.chiNhanh}</span>
+                            <div class="flex items-center gap-2">
+                                ${!hasCoords ? '<span class="text-[10px] text-amber-400 font-semibold">⚠ Chưa có tọa độ</span>' : ''}
+                                <span class="font-extrabold text-sky-300">${formatNum(r.stbhLpbi / 1e9, 2)} Tỷ</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderMarkersOnMap() {
+            markerLayer.clearLayers();
+            markerByCode.clear();
+
+            filteredRecords.forEach(r => {
+                if (!isValidCoords(r.lat, r.lng)) return;
+                const style = getRiskColor(r);
+                const stbhTy = (Number(r.stbhLpbi) || 0) / 1e9;
+                const radiusPx = Math.max(8, Math.min(24, 6 + Math.sqrt(stbhTy) * 2.2));
+
+                const marker = L.circleMarker([r.lat, r.lng], {
+                    radius: radiusPx,
+                    fillColor: style.fill,
+                    color: '#ffffff',
+                    weight: 2,
+                    opacity: 1,
+                    fillOpacity: 0.85
+                });
+
+                marker.bindTooltip(r.maHoSo, {
+                    permanent: true,
+                    direction: 'top',
+                    offset: [0, -radiusPx - 2],
+                    className: 'policy-label'
+                });
+
+                marker.on('click', (e) => {
+                    L.DomEvent.stopPropagation(e);
+                    if (relocatingCode) return;
+                    selectRecord(r.maHoSo, false);
+                });
+
+                marker.addTo(markerLayer);
+                markerByCode.set(r.maHoSo, marker);
+            });
+        }
+
+        function selectRecord(maHoSo, fly = true) {
+            const rec = getActiveDataset().find(r => r.maHoSo === maHoSo);
+            if (!rec) return;
+            selectedRecordCode = maHoSo;
+            renderPortfolioList();
+            openBriefDrawer(rec);
+
+            if (isValidCoords(rec.lat, rec.lng)) {
+                setScanCenter(rec.lat, rec.lng);
+                if (fly) {
+                    map.flyTo([rec.lat, rec.lng], 15, { duration: 1.0 });
+                }
+            } else {
+                showToast(`Hồ sơ ${rec.maHoSo} chưa có tọa độ. Hãy dùng Định vị hoặc bấm "Chỉnh lại tọa độ".`, true);
+            }
+        }
+
+        function fitAllVietnam() {
+            const coords = filteredRecords.filter(r => isValidCoords(r.lat, r.lng)).map(r => [r.lat, r.lng]);
+            if (coords.length > 1) {
+                map.fitBounds(L.latLngBounds(coords), { padding: [60, 60], maxZoom: 13 });
+            } else if (coords.length === 1) {
+                map.flyTo(coords[0], 13);
+            } else {
+                map.setView([16.0, 106.5], 6);
+            }
+        }
+
+        // ==========================================
+        // 4. BRIEF v3.12 DETAIL DRAWER
+        // ==========================================
+        function openBriefDrawer(r) {
+            document.getElementById('brief-code').textContent = r.maHoSo;
+            document.getElementById('brief-cat').textContent = r.cat || 'N/A';
+            document.getElementById('brief-ndbh').textContent = r.ndbh;
+            document.getElementById('brief-diadiem').textContent = `📍 ${r.diaDiem}`;
+            document.getElementById('brief-chinhanh').textContent = r.chiNhanh;
+            document.getElementById('brief-loaihinh').textContent = r.loaiHinh;
+            document.getElementById('brief-trangthai').textContent = r.trangThai || 'Đang xử lý';
+            document.getElementById('brief-stbh').textContent = `${formatNum(r.stbhLpbi / 1e9, 2)} Tỷ (${r.tyLeDong || 100}%)`;
+            document.getElementById('brief-tylephi').textContent = r.tyLePhi || '-';
+            document.getElementById('brief-phi').textContent = `${formatNum(r.phiLpbi / 1e6, 2)} Tr`;
+            document.getElementById('brief-diemrr').textContent = `${r.diemRR || 0}/100`;
+            document.getElementById('brief-codo').textContent = `${r.soCoDo || 0} 🚩`;
+            document.getElementById('brief-nganhnghe').textContent = r.nganhNghe || '-';
+            document.getElementById('brief-mkt').textContent = r.mkt || '-';
+            document.getElementById('brief-natcat').textContent = r.natCat || '-';
+            document.getElementById('brief-ketluantai').textContent = r.ketLuanTai || '-';
+            document.getElementById('brief-lydobaotai').textContent = r.lyDoBaoTai || '-';
+            document.getElementById('brief-ketluandexuat').textContent = r.ketLuanDeXuat || '-';
+            document.getElementById('brief-tinhtrang').textContent = r.tinhTrangHoSo || '';
+            document.getElementById('brief-ghichu').textContent = r.ghiChu || '-';
+
+            const drawer = document.getElementById('brief-drawer');
+            drawer.classList.remove('hidden');
+            document.getElementById('brief-body').classList.remove('hidden');
+        }
+
+        function closeBriefDrawer() {
+            document.getElementById('brief-drawer').classList.add('hidden');
+        }
+
+        function toggleBriefCollapse() {
+            document.getElementById('brief-body').classList.toggle('hidden');
+        }
+
+        function scan500mAtSelected() {
+            const rec = getActiveDataset().find(r => r.maHoSo === selectedRecordCode);
+            if (!rec || !isValidCoords(rec.lat, rec.lng)) return;
+            switchTab('radius');
+            setScanCenter(rec.lat, rec.lng);
+            setQuickRadius(0.5);
+        }
+
+        function startRelocateSelected() {
+            if (!selectedRecordCode) return;
+            relocatingCode = selectedRecordCode;
+            document.getElementById('relocate-target-code').textContent = relocatingCode;
+            document.getElementById('relocate-banner').classList.remove('hidden');
+            map.getContainer().style.cursor = 'crosshair';
+        }
+
+        function cancelRelocateMode() {
+            relocatingCode = null;
+            document.getElementById('relocate-banner').classList.add('hidden');
+            map.getContainer().style.cursor = '';
+        }
+
+        function finishRelocate(code, lat, lng) {
+            const target = baseRecords.find(r => r.maHoSo === code) || MOCK_HONAI_RECORDS.find(r => r.maHoSo === code);
+            if (target) {
+                target.lat = Number(lat.toFixed(6));
+                target.lng = Number(lng.toFixed(6));
+                cancelRelocateMode();
+                applyFilters();
+                setScanCenter(target.lat, target.lng);
+                showToast(`Đã cập nhật tọa độ mới (${target.lat}, ${target.lng}) cho ${code}!`);
+            }
+        }
+
+        // ==========================================
+        // 5. QUÉT TÍCH TỤ RỦI RO (HAVERSINE)
+        // ==========================================
+        function haversineKm(lat1, lon1, lat2, lon2) {
+            const R = 6371;
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function setScanCenter(lat, lng) {
+            scanState.lat = lat;
+            scanState.lng = lng;
+            document.getElementById('scan-coords-label').textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            updateScanVisuals();
+            runAccumulationScan();
+        }
+
+        function updateRadius(val) {
+            scanState.radiusKm = parseFloat(val);
+            document.getElementById('radius-value-label').textContent = scanState.radiusKm < 1
+                ? `${Math.round(scanState.radiusKm * 1000)} m`
+                : `${scanState.radiusKm.toFixed(1)} km`;
+            updateScanVisuals();
+            runAccumulationScan();
+        }
+
+        function setQuickRadius(km) {
+            document.getElementById('radius-slider').value = km;
+            updateRadius(km);
+            if (scanCircle) map.fitBounds(scanCircle.getBounds(), { padding: [50, 50], maxZoom: 16 });
+        }
+
+        function updateScanVisuals() {
+            if (targetMarker) map.removeLayer(targetMarker);
+            if (scanCircle) map.removeLayer(scanCircle);
+
+            const icon = L.divIcon({
+                className: 'custom-target-pin',
+                html: `<div class="target-pin-pulse"><div class="target-pin-core"></div></div>`,
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+            });
+            targetMarker = L.marker([scanState.lat, scanState.lng], { icon, zIndexOffset: 1000 }).addTo(map);
+            scanCircle = L.circle([scanState.lat, scanState.lng], {
+                radius: scanState.radiusKm * 1000,
+                color: '#38bdf8',
+                weight: 2,
+                dashArray: '6, 6',
+                fillColor: '#0284c7',
+                fillOpacity: 0.14
+            }).addTo(map);
+        }
+
+        function runAccumulationScan() {
+            const newStbhTy = parseFloat(document.getElementById('input-new-stbh').value) || 0;
+            const warnTh = parseFloat(document.getElementById('input-warn-threshold').value) || 50;
+            const dangerTh = parseFloat(document.getElementById('input-danger-threshold').value) || 100;
+
+            const overlaps = filteredRecords
+                .filter(r => isValidCoords(r.lat, r.lng))
+                .map(r => ({ ...r, distKm: haversineKm(scanState.lat, scanState.lng, r.lat, r.lng) }))
+                .filter(r => r.distKm <= scanState.radiusKm)
+                .sort((a, b) => a.distKm - b.distKm);
+
+            const existingTy = overlaps.reduce((s, r) => s + ((Number(r.stbhLpbi) || 0) / 1e9), 0);
+            const totalTy = existingTy + newStbhTy;
+
+            document.getElementById('scan-count').textContent = overlaps.length;
+            document.getElementById('scan-existing').textContent = `${formatNum(existingTy, 2)} Tỷ`;
+            document.getElementById('scan-new').textContent = `${formatNum(newStbhTy, 2)} Tỷ`;
+            document.getElementById('scan-total').textContent = `${formatNum(totalTy, 2)} Tỷ`;
+
+            const box = document.getElementById('scan-alert-box');
+            const badge = document.getElementById('scan-status-badge');
+            const msg = document.getElementById('scan-message');
+
+            let status = 'AN TOÀN', color = '#10b981', text = '';
+            if (totalTy > dangerTh) {
+                status = 'VƯỢT NGƯỠNG ĐỎ';
+                color = '#ef4444';
+                text = `Tổng STBH tích tụ (${formatNum(totalTy, 2)} Tỷ) vượt ngưỡng Đỏ (${dangerTh} Tỷ). Cảnh báo tích tụ nghiêm trọng, cần rà soát cháy lan thực địa & thu xếp Tái tùy chọn (FAC).`;
+                box.className = 'rounded-xl border p-3.5 bg-red-950/50 border-red-700/70 transition-all';
+                badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-600 text-white';
+                msg.className = 'text-[11px] text-red-200 mt-2.5 leading-relaxed';
+            } else if (totalTy > warnTh) {
+                status = 'CẢNH BÁO VÀNG';
+                color = '#f59e0b';
+                text = `Tổng STBH tích tụ (${formatNum(totalTy, 2)} Tỷ) vượt ngưỡng Vàng (${warnTh} Tỷ). Cần bật lớp Ảnh vệ tinh để kiểm tra khoảng cách chống cháy lan & hệ thống PCCC lân cận.`;
+                box.className = 'rounded-xl border p-3.5 bg-amber-950/40 border-amber-700/70 transition-all';
+                badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500 text-slate-950';
+                msg.className = 'text-[11px] text-amber-200 mt-2.5 leading-relaxed';
+            } else {
+                text = `Tổng STBH tích tụ (${formatNum(totalTy, 2)} Tỷ) nằm trong ngưỡng an toàn (≤ ${warnTh} Tỷ).`;
+                box.className = 'rounded-xl border p-3.5 bg-emerald-950/40 border-emerald-700/60 transition-all';
+                badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white';
+                msg.className = 'text-[11px] text-emerald-200 mt-2.5 leading-relaxed';
+            }
+
+            badge.textContent = status;
+            msg.textContent = text;
+            if (scanCircle) scanCircle.setStyle({ color, fillColor: color });
+
+            lastScanSummary = { lat: scanState.lat, lng: scanState.lng, radiusKm: scanState.radiusKm, count: overlaps.length, existingTy, newStbhTy, totalTy, status, text };
+
+            const listEl = document.getElementById('overlap-list');
+            if (overlaps.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-5 bg-navy-850 rounded-xl border border-dashed border-slate-700 text-[11px] text-slate-400">Không có hồ sơ nào trong bán kính này.</div>`;
+            } else {
+                listEl.innerHTML = overlaps.map(r => {
+                    const distStr = r.distKm < 1 ? `${Math.round(r.distKm * 1000)} m` : `${r.distKm.toFixed(2)} km`;
+                    return `
+                        <div onclick="selectRecord('${r.maHoSo}')" class="p-2.5 bg-navy-850 hover:bg-navy-800 border border-slate-800 hover:border-sky-500/60 rounded-xl cursor-pointer transition-all">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[11px] font-bold text-sky-400 font-mono">${r.maHoSo}</span>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-slate-700">${distStr}</span>
+                            </div>
+                            <div class="text-xs font-semibold text-white mt-1 truncate">${r.ndbh}</div>
+                            <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                                <span>${r.cat} • ${r.chiNhanh}</span>
+                                <span class="font-bold text-sky-300">${formatNum(r.stbhLpbi / 1e9, 2)} Tỷ</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        function copyAccumulationSummary() {
+            const s = lastScanSummary;
+            const rStr = s.radiusKm < 1 ? `${Math.round(s.radiusKm * 1000)}m` : `${s.radiusKm.toFixed(1)}km`;
+            const txt = `[LPBI — KẾT QUẢ QUÉT TÍCH TỤ RỦI RO ĐỊA LÝ]
+- Tâm quét: ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)} | Bán kính: ${rStr}
+- Hồ sơ hiện hữu trong vùng: ${s.count} hồ sơ (Tổng STBH: ${formatNum(s.existingTy, 2)} Tỷ VND)
+- STBH dịch vụ mới giả định: ${formatNum(s.newStbhTy, 2)} Tỷ VND
+=> Tổng STBH tích tụ: ${formatNum(s.totalTy, 2)} Tỷ VND
+- Đánh giá: [${s.status}] ${s.text}`;
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast("Đã sao chép kết luận tích tụ vào Clipboard!");
+        }
+
+        // ==========================================
+        // 6. ĐỒNG BỘ GOOGLE SHEET (28 CỘT) & GEOCODING
+        // ==========================================
+        function toggleMockHoNai(checked) {
+            includeMockHoNai = checked;
+            populateFilterDropdowns();
+            applyFilters();
+            if (checked) {
+                map.flyTo([10.9686, 106.9053], 15, { duration: 1 });
+                setScanCenter(10.9686, 106.9053);
+                showToast("Đã bật 3 hồ sơ mô phỏng quanh P. Hố Nai để test tích tụ!");
+            } else {
+                showToast("Đã tắt hồ sơ mô phỏng — chỉ hiển thị dữ liệu thật.");
+            }
+        }
+
+        function parseVnNumber(val) {
+            if (typeof val === 'number') return val;
+            if (!val) return 0;
+            let s = String(val).trim().replace(/[^\d.,-]/g, '');
+            // Chuẩn hóa dạng 1.000.000.000 hoặc 8,000,000,000
+            if (/^\d{1,3}(\.\d{3})+$/.test(s)) return parseFloat(s.replace(/\./g, ''));
+            if (/^\d{1,3}(,\d{3})+$/.test(s)) return parseFloat(s.replace(/,/g, ''));
+            return parseFloat(s.replace(/,/g, '.')) || 0;
+        }
+
+        function parseSheetRows(matrix) {
+            // Tìm dòng tiêu đề chứa "Mã hồ sơ" hoặc "Người được bảo hiểm"
+            let headerIdx = matrix.findIndex(row =>
+                row.some(cell => /mã hồ sơ|người được bảo hiểm/i.test(String(cell || '')))
+            );
+            if (headerIdx === -1) headerIdx = 0;
+
+            const headers = matrix[headerIdx].map(h => String(h || '').trim().toLowerCase());
+            const findCol = (patterns) => headers.findIndex(h => patterns.some(p => h.includes(p)));
+
+            const idx = {
+                maHoSo: findCol(['mã hồ sơ', 'ma ho so', 'mahoso']),
+                ngayTiepNhan: findCol(['ngày tiếp nhận', 'ngay tiep nhan']),
+                chiNhanh: findCol(['chi nhánh', 'đơn vị', 'chi nhanh']),
+                nghiepVu: findCol(['nghiệp vụ', 'nghiep vu']),
+                loaiHinh: findCol(['loại hình', 'loai hinh']),
+                ndbh: findCol(['người được bảo hiểm', 'nđbh', 'khách hàng']),
+                diaDiem: findCol(['địa điểm', 'địa chỉ', 'dia diem']),
+                nganhNghe: findCol(['ngành nghề', 'nganh nghe']),
+                cat: findCol(['cat', 'nhóm rủi ro']),
+                tongStbh: findCol(['tổng stbh', 'tong stbh']),
+                tyLeDong: findCol(['tỷ lệ đồng', 'ty le dong']),
+                stbhLpbi: findCol(['stbh phần đồng', 'stbh lpbi', 'stbh']),
+                tyLePhi: findCol(['tỷ lệ phí', 'ty le phi']),
+                phiLpbi: findCol(['phí bh lpbi', 'phí lpbi', 'phi lpbi']),
+                mkt: findCol(['mức khấu trừ', 'mkt']),
+                ketLuanTai: findCol(['kết luận tái', 'tái bảo hiểm']),
+                lyDoBaoTai: findCol(['lý do báo tái', 'ly do bao tai']),
+                diemRR: findCol(['điểm rr', 'điểm rủi ro', 'diem rr']),
+                mucRuiRo: findCol(['mức rủi ro', 'muc rui ro']),
+                soCoDo: findCol(['số cờ đỏ', 'cờ đỏ', 'so co do']),
+                natCat: findCol(['natcat', 'thiên tai']),
+                tinhTrangHoSo: findCol(['tình trạng hồ sơ']),
+                ketLuanDeXuat: findCol(['kết luận đề xuất', 'đề xuất']),
+                ghiChu: findCol(['ghi chú', 'điều kiện', 'ghi chu']),
+                trangThai: findCol(['trạng thái', 'trang thai']),
+                lat: findCol(['vĩ độ', 'lat', 'vido']),
+                lng: findCol(['kinh độ', 'lng', 'lon', 'kinhdo'])
+            };
+
+            const parsed = [];
+            for (let i = headerIdx + 1; i < matrix.length; i++) {
+                const row = matrix[i];
+                if (!row || row.length === 0) continue;
+                const get = (k) => (idx[k] >= 0 && row[idx[k]] !== undefined) ? row[idx[k]] : '';
+                const maHoSo = String(get('maHoSo')).trim();
+                const ndbh = String(get('ndbh')).trim();
+                if (!maHoSo && !ndbh) continue;
+
+                const latVal = parseFloat(String(get('lat')).replace(',', '.'));
+                const lngVal = parseFloat(String(get('lng')).replace(',', '.'));
+                const stbhLpbiVal = parseVnNumber(get('stbhLpbi')) || parseVnNumber(get('tongStbh'));
+
+                // Giữ lại tọa độ cũ nếu mã hồ sơ đã tồn tại trong REAL_RECORDS
+                const existing = baseRecords.find(r => r.maHoSo === maHoSo);
+                parsed.push({
+                    maHoSo: maHoSo || `HS-${i}`,
+                    ngayTiepNhan: String(get('ngayTiepNhan') || ''),
+                    chiNhanh: String(get('chiNhanh') || 'Chưa rõ'),
+                    nghiepVu: String(get('nghiepVu') || 'Tài sản'),
+                    loaiHinh: String(get('loaiHinh') || ''),
+                    ndbh: ndbh || 'Chưa rõ NĐBH',
+                    diaDiem: String(get('diaDiem') || ''),
+                    nganhNghe: String(get('nganhNghe') || ''),
+                    cat: String(get('cat') || 'N/A'),
+                    tongStbh: parseVnNumber(get('tongStbh')) || stbhLpbiVal,
+                    tyLeDong: parseVnNumber(get('tyLeDong')) || 100,
+                    stbhLpbi: stbhLpbiVal,
+                    tyLePhi: String(get('tyLePhi') || ''),
+                    phiLpbi: parseVnNumber(get('phiLpbi')),
+                    mkt: String(get('mkt') || ''),
+                    ketLuanTai: String(get('ketLuanTai') || ''),
+                    lyDoBaoTai: String(get('lyDoBaoTai') || ''),
+                    diemRR: parseFloat(String(get('diemRR')).replace(',', '.')) || 0,
+                    mucRuiRo: String(get('mucRuiRo') || 'Trung bình'),
+                    soCoDo: parseInt(get('soCoDo')) || 0,
+                    natCat: String(get('natCat') || ''),
+                    tinhTrangHoSo: String(get('tinhTrangHoSo') || ''),
+                    ketLuanDeXuat: String(get('ketLuanDeXuat') || ''),
+                    ghiChu: String(get('ghiChu') || ''),
+                    trangThai: String(get('trangThai') || ''),
+                    lat: !isNaN(latVal) ? latVal : (existing ? existing.lat : null),
+                    lng: !isNaN(lngVal) ? lngVal : (existing ? existing.lng : null),
+                    isReal: true
+                });
+            }
+            return parsed;
+        }
+
+        // Kéo-thả file
+        const dropZone = document.getElementById('drop-zone');
+        dropZone.addEventListener('click', () => document.getElementById('sheet-file-input').click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-sky-400', 'bg-navy-800'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-sky-400', 'bg-navy-800'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-sky-400', 'bg-navy-800');
+            if (e.dataTransfer.files.length) readSpreadsheetFile(e.dataTransfer.files[0]);
+        });
+
+        function handleFileInput(e) {
+            if (e.target.files[0]) readSpreadsheetFile(e.target.files[0]);
+            e.target.value = '';
+        }
+
+        function readSpreadsheetFile(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                    // Ưu tiên tab Theo_Doi_Dich_Vu nếu có
+                    const sheetName = wb.SheetNames.find(n => /theo_doi_dich_vu/i.test(n)) || wb.SheetNames[0];
+                    const matrix = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+                    const imported = parseSheetRows(matrix);
+                    if (imported.length === 0) {
+                        showToast("Không tìm thấy dòng dữ liệu hợp lệ trong file.", true);
+                        return;
+                    }
+                    baseRecords = imported;
+                    populateFilterDropdowns();
+                    applyFilters();
+                    fitAllVietnam();
+                    showToast(`Đã đồng bộ ${imported.length} hồ sơ từ tab "${sheetName}"!`);
+                } catch (err) {
+                    showToast("Lỗi đọc file Excel/CSV. Vui lòng kiểm tra lại định dạng.", true);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        const STORAGE_KEY_URL = 'lpbi_gsheet_sync_url';
+
+        function normalizeSheetUrl(rawUrl) {
+            let url = rawUrl.trim();
+            // Tự động đổi output=tsv sang output=csv nếu người dùng xuất bản nhầm định dạng
+            if (url.includes('docs.google.com/spreadsheets') && url.includes('/pub')) {
+                if (/output=tsv/i.test(url)) {
+                    url = url.replace(/output=tsv/i, 'output=csv');
+                } else if (!/output=csv/i.test(url)) {
+                    url += (url.includes('?') ? '&' : '?') + 'output=csv';
+                }
+            }
+            return url;
+        }
+
+        async function fetchTextWithCorsFallback(targetUrl) {
+            const sep = targetUrl.includes('?') ? '&' : '?';
+            const cacheBusted = `${targetUrl}${sep}_ts=${Date.now()}`;
+            const candidates = [
+                cacheBusted,
+                `https://corsproxy.io/?${encodeURIComponent(cacheBusted)}`,
+                `https://api.allorigins.win/raw?url=${encodeURIComponent(cacheBusted)}`
+            ];
+            let lastErr = null;
+            for (const u of candidates) {
+                try {
+                    const res = await fetch(u, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const text = await res.text();
+                    // Bỏ qua nếu trả về trang HTML lỗi/đăng nhập thay vì CSV/JSON
+                    if (text && !text.trim().startsWith('<!DOCTYPE html') && !text.trim().startsWith('<html')) {
+                        return text;
+                    }
+                } catch (e) {
+                    lastErr = e;
+                }
+            }
+            throw lastErr || new Error('Fetch failed');
+        }
+
+        async function fetchGoogleSheetCsv(isAuto = false) {
+            const inputEl = document.getElementById('gsheet-csv-url');
+            let url = normalizeSheetUrl(inputEl.value);
+            if (!url) {
+                if (!isAuto) showToast("Vui lòng dán link CSV hoặc Apps Script của Google Sheet.", true);
+                return;
+            }
+            inputEl.value = url;
+
+            const btn = document.getElementById('btn-fetch-csv');
+            if (btn) { btn.disabled = true; btn.textContent = '...'; }
+
+            try {
+                const rawText = await fetchTextWithCorsFallback(url);
+                let matrix = [];
+                const trimmed = rawText.trim();
+
+                if (trimmed.startsWith('[')) {
+                    // Dữ liệu JSON từ Google Apps Script
+                    matrix = JSON.parse(trimmed);
+                } else {
+                    // Dữ liệu CSV từ Google Sheet Publish
+                    const wb = XLSX.read(rawText, { type: 'string' });
+                    matrix = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+                }
+
+                const imported = parseSheetRows(matrix);
+                if (imported.length === 0) throw new Error('Không tìm thấy dòng hồ sơ hợp lệ');
+
+                baseRecords = imported;
+                try {
+                    localStorage.setItem(STORAGE_KEY_URL, url);
+                    document.getElementById('saved-link-badge')?.classList.remove('hidden');
+                } catch (e) {}
+
+                populateFilterDropdowns();
+                applyFilters();
+                fitAllVietnam();
+                showToast(`Đã đồng bộ ${imported.length} hồ sơ trực tiếp từ Google Sheet!`);
+            } catch (err) {
+                showToast(
+                    isAuto
+                        ? "Không thể tự đồng bộ link đã lưu. Kiểm tra lại link CSV ở tab Đồng bộ Sheet."
+                        : "Không thể tải link Sheet (kiểm tra đã bật Publish to Web định dạng CSV).",
+                    true
+                );
+            } finally {
+                if (btn) { btn.disabled = false; btn.textContent = 'Tải'; }
+            }
+        }
+
+        function clearSavedSheetUrl() {
+            try { localStorage.removeItem(STORAGE_KEY_URL); } catch (e) {}
+            document.getElementById('gsheet-csv-url').value = '';
+            document.getElementById('saved-link-badge')?.classList.add('hidden');
+            showToast("Đã xóa link đồng bộ đã lưu.");
+        }
+
+        function updateMissingCoordsCount() {
+            const missing = baseRecords.filter(r => !isValidCoords(r.lat, r.lng)).length;
+            const badge = document.getElementById('missing-coords-badge');
+            badge.textContent = `${missing} chưa có tọa độ`;
+            badge.className = missing > 0
+                ? 'text-[10px] px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-700/60 font-bold'
+                : 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/60 font-semibold';
+        }
+
+        async function runBatchGeocoding() {
+            const missing = baseRecords.filter(r => !isValidCoords(r.lat, r.lng) && r.diaDiem);
+            if (missing.length === 0) {
+                showToast("Tất cả hồ sơ hiện tại đều đã có tọa độ!");
+                return;
+            }
+            const wrap = document.getElementById('geocode-progress-wrap');
+            const bar = document.getElementById('geocode-progress-bar');
+            const status = document.getElementById('geocode-status-text');
+            wrap.classList.remove('hidden');
+
+            let success = 0;
+            for (let i = 0; i < missing.length; i++) {
+                const rec = missing[i];
+                status.textContent = `Đang định vị (${i + 1}/${missing.length}): ${rec.maHoSo}...`;
+                bar.style.width = `${Math.round(((i + 1) / missing.length) * 100)}%`;
+                try {
+                    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&q=${encodeURIComponent(rec.diaDiem)}`;
+                    const res = await fetch(url);
+                    const data = await res.json();
+                    if (data && data.length > 0) {
+                        rec.lat = parseFloat(data[0].lat);
+                        rec.lng = parseFloat(data[0].lon);
+                        success++;
+                    }
+                } catch (e) {}
+                await new Promise(r => setTimeout(r, 1100)); // Tôn trọng rate limit Nominatim
+            }
+            wrap.classList.add('hidden');
+            applyFilters();
+            fitAllVietnam();
+            showToast(`Hoàn tất định vị: thành công ${success}/${missing.length} hồ sơ.`);
+        }
+
+        function exportExcelWithCoords() {
+            const rows = baseRecords.map(r => ({
+                "Mã hồ sơ": r.maHoSo,
+                "Ngày tiếp nhận": r.ngayTiepNhan,
+                "Chi nhánh": r.chiNhanh,
+                "Nghiệp vụ": r.nghiepVu,
+                "Loại hình": r.loaiHinh,
+                "Người được bảo hiểm": r.ndbh,
+                "Địa điểm bảo hiểm": r.diaDiem,
+                "Ngành nghề": r.nganhNghe,
+                "CAT": r.cat,
+                "Tổng STBH": r.tongStbh,
+                "Tỷ lệ đồng (%)": r.tyLeDong,
+                "STBH phần đồng LPBI": r.stbhLpbi,
+                "Tỷ lệ phí": r.tyLePhi,
+                "Phí BH LPBI": r.phiLpbi,
+                "Mức khấu trừ": r.mkt,
+                "Kết luận Tái BH": r.ketLuanTai,
+                "Lý do báo tái": r.lyDoBaoTai,
+                "Điểm RR": r.diemRR,
+                "Mức rủi ro": r.mucRuiRo,
+                "Số cờ đỏ": r.soCoDo,
+                "NatCat": r.natCat,
+                "Tình trạng hồ sơ": r.tinhTrangHoSo,
+                "Kết luận đề xuất": r.ketLuanDeXuat,
+                "Ghi chú": r.ghiChu,
+                "Trạng thái": r.trangThai,
+                "Vĩ độ": r.lat || '',
+                "Kinh độ": r.lng || ''
+            }));
+            const ws = XLSX.utils.json_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Theo_Doi_Dich_Vu");
+            XLSX.writeFile(wb, "LPBI_Theo_Doi_Dich_Vu_Co_Toa_Do.xlsx");
+            showToast("Đã xuất file Excel kèm cột Vĩ độ / Kinh độ!");
+        }
+
+        // ==========================================
+        // 7. TIỆN ÍCH CHUNG
+        // ==========================================
+        function switchTab(name) {
+            ['portfolio', 'radius', 'sync'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.add('hidden');
+                document.getElementById(`tab-btn-${t}`).className = 'py-2 px-2 rounded-lg text-slate-400 hover:text-white hover:bg-navy-800 transition-all';
+            });
+            document.getElementById(`tab-${name}`).classList.remove('hidden');
+            document.getElementById(`tab-btn-${name}`).className = 'py-2 px-2 rounded-lg bg-sky-600 text-white shadow transition-all';
+        }
+
+        function isValidCoords(lat, lng) {
+            return typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0;
+        }
+
+        function formatNum(num, decimals = 1) {
+            return Number(num || 0).toLocaleString('vi-VN', { maximumFractionDigits: decimals });
+        }
+
+        let toastTimer;
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-icon').textContent = isError ? '⚠' : '✓';
+            document.getElementById('toast-icon').className = isError ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold';
+            document.getElementById('toast-text').textContent = msg;
+            toast.classList.remove('translate-y-24', 'opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('translate-y-24', 'opacity-0'), 3400);
+        }
+
+        window.onload = function() {
+            initMap();
+            window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
+            try {
+                const savedUrl = localStorage.getItem(STORAGE_KEY_URL);
+                if (savedUrl) {
+                    document.getElementById('gsheet-csv-url').value = savedUrl;
+                    document.getElementById('saved-link-badge')?.classList.remove('hidden');
+                    fetchGoogleSheetCsv(true);
+                }
+            } catch (e) {}
+        };
+    </script>
+</body>
+</html>
