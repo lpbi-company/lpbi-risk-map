@@ -100,6 +100,35 @@
             font-size: 11px !important;
         }
         .leaflet-control-layers-expanded { padding: 8px 12px !important; }
+
+        /* Nhãn đo khoảng cách đường thẳng */
+        .measure-label {
+            background: rgba(33, 17, 8, 0.94);
+            border: 1px solid #F99D1C;
+            color: #FFE3B8;
+            font-family: 'Be Vietnam Pro', sans-serif;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+            white-space: nowrap;
+        }
+        .measure-label::before { display: none; }
+        .measure-total {
+            background: #F99D1C;
+            border: 1.5px solid #ffffff;
+            color: #170C06;
+            font-family: 'Be Vietnam Pro', sans-serif;
+            font-size: 11px;
+            font-weight: 800;
+            padding: 3px 8px;
+            border-radius: 8px;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.55);
+            white-space: nowrap;
+        }
+        .measure-total::before { display: none; }
+        .measuring-cursor, .measuring-cursor .leaflet-interactive { cursor: crosshair !important; }
     </style>
 </head>
 <body class="bg-navy-950 text-slate-100 font-sans antialiased overflow-hidden h-screen w-screen flex flex-col">
@@ -410,6 +439,32 @@
                 <button onclick="cancelRelocateMode()" class="px-2 py-0.5 bg-slate-900 text-white rounded-md text-[11px] hover:bg-slate-800">Hủy</button>
             </div>
 
+            <!-- Công cụ đo khoảng cách đường thẳng (thước kẻ) -->
+            <div class="absolute left-3 top-[86px] z-[400] flex flex-col items-start gap-2">
+                <button id="btn-measure" onclick="toggleMeasureMode()" class="flex items-center gap-1.5 bg-navy-900/95 backdrop-blur border border-slate-700 hover:border-sky-500 text-slate-100 px-3 py-2 rounded-xl shadow-lg text-[11px] font-bold transition-colors" title="Đo khoảng cách đường thẳng giữa các điểm trên bản đồ">
+                    <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 17L17 3l4 4L7 21l-4-4zM8 16l1.5 1.5M11 13l1.5 1.5M14 10l1.5 1.5"/></svg>
+                    Đo khoảng cách
+                </button>
+                <div id="measure-panel" class="hidden w-[230px] bg-navy-900/95 backdrop-blur border border-sky-500/60 rounded-xl shadow-2xl p-3 text-[11px] text-slate-200">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-sky-300">Thước đo đường thẳng</span>
+                        <span id="measure-points-count" class="text-slate-400">0 điểm</span>
+                    </div>
+                    <div class="mt-1.5 flex items-baseline gap-1.5">
+                        <span class="text-slate-400">Tổng:</span>
+                        <span id="measure-total-text" class="text-base font-extrabold text-sky-400">0 m</span>
+                    </div>
+                    <div id="measure-segments" class="mt-1 space-y-0.5 text-slate-300 max-h-[110px] overflow-y-auto"></div>
+                    <p id="measure-hint" class="mt-2 text-[10px] leading-snug text-slate-400">Bấm lên bản đồ để đặt điểm. Bấm tiếp để đo nhiều đoạn nối nhau. Nhấn đúp hoặc Esc để kết thúc.</p>
+                    <div class="mt-2 grid grid-cols-4 gap-1">
+                        <button onclick="undoMeasurePoint()" class="py-1.5 rounded-lg bg-navy-800 border border-slate-700 hover:border-sky-500 font-semibold" title="Xóa điểm cuối">Hoàn tác</button>
+                        <button onclick="clearMeasure()" class="py-1.5 rounded-lg bg-navy-800 border border-slate-700 hover:border-red-500 font-semibold" title="Xóa toàn bộ phép đo">Xóa hết</button>
+                        <button onclick="copyMeasureResult()" class="py-1.5 rounded-lg bg-navy-800 border border-slate-700 hover:border-sky-500 font-semibold" title="Copy kết quả đo">Copy</button>
+                        <button onclick="finishMeasure()" class="py-1.5 rounded-lg bg-sky-500 text-navy-950 font-bold" title="Kết thúc đo, giữ đường đo trên bản đồ">Xong</button>
+                    </div>
+                </div>
+            </div>
+
             <!-- Chú giải màu sắc góc dưới trái -->
             <div class="absolute bottom-4 left-3 z-[400] bg-navy-900/90 backdrop-blur border border-slate-700/80 px-3 py-2 rounded-xl shadow-lg text-[10px] text-slate-300">
                 <div class="font-bold text-slate-200 mb-1">Mức rủi ro & Cờ đỏ</div>
@@ -634,6 +689,10 @@
         let filteredRecords = [];
         let selectedRecordCode = null;
         let relocatingCode = null;
+        let measureActive = false;
+        let measurePoints = [];
+        let measureLayer = null;
+        let measurePreview = null;
 
         let map, markerLayer, targetMarker, scanCircle;
         let markerByCode = new Map();
@@ -677,14 +736,36 @@
             }, null, { position: 'topright', collapsed: false }).addTo(map);
 
             markerLayer = L.layerGroup().addTo(map);
+            measureLayer = L.layerGroup().addTo(map);
 
             map.on('click', function(e) {
                 if (relocatingCode) {
                     finishRelocate(relocatingCode, e.latlng.lat, e.latlng.lng);
                     return;
                 }
+                if (measureActive) {
+                    addMeasurePoint(e.latlng);
+                    return;
+                }
                 scanState.label = 'Điểm chọn trên bản đồ';
                 setScanCenter(e.latlng.lat, e.latlng.lng);
+            });
+            map.on('mousemove', function(e) {
+                if (!measureActive || !measurePoints.length) return;
+                drawMeasurePreview(e.latlng);
+            });
+            map.on('dblclick', function(e) {
+                if (!measureActive) return;
+                // Nhấn đúp tạo thêm 1 điểm trùng điểm cuối: gỡ điểm trùng rồi kết thúc
+                if (measurePoints.length >= 2) {
+                    const last = measurePoints[measurePoints.length - 1];
+                    const prev = measurePoints[measurePoints.length - 2];
+                    if (map.distance(last, prev) < 1) measurePoints.pop();
+                }
+                finishMeasure();
+            });
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' && measureActive) finishMeasure();
             });
 
             populateFilterDropdowns();
@@ -692,6 +773,116 @@
             updateScanVisuals();
             runAccumulationScan();
             fitAllVietnam();
+        }
+
+        // ==================== ĐO KHOẢNG CÁCH ĐƯỜNG THẲNG ====================
+        function formatDistance(m) {
+            if (m < 1000) return Math.round(m).toLocaleString('vi-VN') + ' m';
+            return (m / 1000).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' km';
+        }
+        function measureSegments() {
+            const segs = [];
+            for (let i = 1; i < measurePoints.length; i++) {
+                segs.push(map.distance(measurePoints[i - 1], measurePoints[i]));
+            }
+            return segs;
+        }
+        function toggleMeasureMode() {
+            if (measureActive) { finishMeasure(); return; }
+            measureActive = true;
+            measurePoints = [];
+            if (map) map.doubleClickZoom.disable();
+            document.getElementById('map').classList.add('measuring-cursor');
+            document.getElementById('measure-panel').classList.remove('hidden');
+            const btn = document.getElementById('btn-measure');
+            btn.classList.add('border-sky-500', 'text-sky-300');
+            renderMeasure();
+            showToast('Chế độ đo: bấm lên bản đồ để đặt điểm đầu tiên.');
+        }
+        function finishMeasure() {
+            measureActive = false;
+            if (map) map.doubleClickZoom.enable();
+            document.getElementById('map').classList.remove('measuring-cursor');
+            document.getElementById('btn-measure').classList.remove('border-sky-500', 'text-sky-300');
+            if (measurePreview) { measureLayer.removeLayer(measurePreview); measurePreview = null; }
+            renderMeasure();
+            if (measurePoints.length >= 2) {
+                const total = measureSegments().reduce((a, b) => a + b, 0);
+                showToast('Đã đo xong: tổng ' + formatDistance(total) + ' (' + (measurePoints.length - 1) + ' đoạn). Đường đo vẫn giữ trên bản đồ.');
+            }
+        }
+        function addMeasurePoint(latlng) {
+            measurePoints.push(L.latLng(latlng.lat, latlng.lng));
+            renderMeasure();
+        }
+        function undoMeasurePoint() {
+            measurePoints.pop();
+            renderMeasure();
+        }
+        function clearMeasure() {
+            measurePoints = [];
+            renderMeasure();
+        }
+        function drawMeasurePreview(latlng) {
+            const last = measurePoints[measurePoints.length - 1];
+            const d = map.distance(last, latlng);
+            if (measurePreview) measureLayer.removeLayer(measurePreview);
+            measurePreview = L.layerGroup([
+                L.polyline([last, latlng], { color: '#F99D1C', weight: 2, dashArray: '5 6', opacity: 0.85 }),
+                L.tooltip({ permanent: true, direction: 'top', offset: [0, -8], className: 'measure-label' })
+                    .setLatLng(latlng).setContent(formatDistance(d))
+            ]).addTo(measureLayer);
+        }
+        function renderMeasure() {
+            if (!measureLayer) return;
+            measureLayer.clearLayers();
+            measurePreview = null;
+            const segs = measureSegments();
+            const total = segs.reduce((a, b) => a + b, 0);
+            if (measurePoints.length >= 2) {
+                L.polyline(measurePoints, { color: '#ffffff', weight: 5, opacity: 0.85 }).addTo(measureLayer);
+                L.polyline(measurePoints, { color: '#F99D1C', weight: 3, opacity: 1 }).addTo(measureLayer);
+                segs.forEach((d, i) => {
+                    const mid = L.latLng(
+                        (measurePoints[i].lat + measurePoints[i + 1].lat) / 2,
+                        (measurePoints[i].lng + measurePoints[i + 1].lng) / 2);
+                    L.tooltip({ permanent: true, direction: 'center', className: 'measure-label' })
+                        .setLatLng(mid).setContent(formatDistance(d)).addTo(measureLayer);
+                });
+                L.tooltip({ permanent: true, direction: 'top', offset: [0, -10], className: 'measure-total' })
+                    .setLatLng(measurePoints[measurePoints.length - 1])
+                    .setContent('Tổng ' + formatDistance(total)).addTo(measureLayer);
+            }
+            measurePoints.forEach((pt, i) => {
+                L.circleMarker(pt, {
+                    radius: i === 0 || i === measurePoints.length - 1 ? 6 : 5,
+                    color: '#F99D1C', weight: 2.5, fillColor: '#ffffff', fillOpacity: 1
+                }).addTo(measureLayer);
+            });
+            document.getElementById('measure-points-count').textContent = measurePoints.length + ' điểm';
+            document.getElementById('measure-total-text').textContent = formatDistance(total);
+            document.getElementById('measure-segments').innerHTML = segs.map((d, i) =>
+                '<div class="flex justify-between gap-2"><span class="text-slate-400">Đoạn ' + (i + 1) + '</span><span class="font-semibold">' + formatDistance(d) + '</span></div>'
+            ).join('');
+            document.getElementById('measure-hint').textContent = measureActive
+                ? (measurePoints.length === 0
+                    ? 'Bấm lên bản đồ để đặt điểm đầu tiên.'
+                    : 'Bấm tiếp để thêm đoạn. Nhấn đúp hoặc Esc để kết thúc.')
+                : 'Đã kết thúc đo. Bấm Đo khoảng cách để đo phép mới.';
+        }
+        async function copyMeasureResult() {
+            const segs = measureSegments();
+            if (!segs.length) { showToast('Chưa có đoạn đo nào để copy.', true); return; }
+            const total = segs.reduce((a, b) => a + b, 0);
+            const lines = ['Khoảng cách đường thẳng đo trên bản đồ:'];
+            segs.forEach((d, i) => lines.push('- Đoạn ' + (i + 1) + ': ' + formatDistance(d)));
+            if (segs.length > 1) lines.push('- Tổng: ' + formatDistance(total));
+            try {
+                await navigator.clipboard.writeText(lines.join('\n'));
+                showToast('Đã copy kết quả đo.');
+            } catch (e) {
+                showToast('Trình duyệt không cho copy tự động, anh đọc số trên bảng đo giúp em.', true);
+            }
         }
 
         function getActiveDataset() {
