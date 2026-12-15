@@ -937,7 +937,15 @@
         function parseVNDate(v) {
             if (v === null || v === undefined) return null;
             if (v instanceof Date && !isNaN(v)) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
+            if (typeof v === 'number' && v > 20000 && v < 80000) {
+                const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
+                return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+            }
             const t = String(v).trim();
+            const asDate = new Date(t);
+            if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) /.test(t) && !isNaN(asDate)) {
+                return new Date(asDate.getFullYear(), asDate.getMonth(), asDate.getDate());
+            }
             let m = t.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
             if (m) {
                 const d = new Date(+m[3], +m[2] - 1, +m[1]);
@@ -1614,7 +1622,7 @@
             const reader = new FileReader();
             reader.onload = (e) => {
                 try {
-                    const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                    const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
                     // Ưu tiên tab Theo_Doi_Dich_Vu nếu có
                     const sheetName = wb.SheetNames.find(n => /theo_doi_dich_vu/i.test(n)) || wb.SheetNames[0];
                     const matrix = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
@@ -1710,6 +1718,31 @@
             throw lastErr || new Error('Fetch failed');
         }
 
+        function parseCsvText(text) {
+            const rows = [];
+            let row = [], cell = '', inQuotes = false;
+            const src = String(text).replace(/^\uFEFF/, '');
+            for (let i = 0; i < src.length; i++) {
+                const ch = src[i];
+                if (inQuotes) {
+                    if (ch === '"') {
+                        if (src[i + 1] === '"') { cell += '"'; i++; }
+                        else inQuotes = false;
+                    } else cell += ch;
+                } else if (ch === '"') {
+                    inQuotes = true;
+                } else if (ch === ',') {
+                    row.push(cell); cell = '';
+                } else if (ch === '\n' || ch === '\r') {
+                    if (ch === '\r' && src[i + 1] === '\n') i++;
+                    row.push(cell); cell = '';
+                    rows.push(row); row = [];
+                } else cell += ch;
+            }
+            if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+            return rows;
+        }
+
         async function fetchGoogleSheetCsv(isAuto = false) {
             const inputEl = document.getElementById('gsheet-csv-url');
             let url = normalizeSheetUrl(inputEl.value);
@@ -1731,9 +1764,9 @@
                     // Dữ liệu JSON từ Google Apps Script
                     matrix = JSON.parse(trimmed);
                 } else {
-                    // Dữ liệu CSV từ Google Sheet Publish
-                    const wb = XLSX.read(rawText, { type: 'string' });
-                    matrix = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+                    // Dữ liệu CSV từ Google Sheet Publish: tự phân tích để giữ nguyên
+                    // ngày dd/mm/yyyy và số định dạng Việt Nam, tránh SheetJS đổi kiểu
+                    matrix = parseCsvText(rawText);
                 }
 
                 const imported = parseSheetRows(matrix);
