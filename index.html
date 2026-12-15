@@ -806,7 +806,7 @@
             const btn = document.getElementById('btn-measure');
             btn.classList.add('border-sky-500', 'text-sky-300');
             renderMeasure();
-            showToast('Chế độ đo: bấm lên bản đồ để đặt điểm đầu tiên.');
+            showToast('Chế độ đo: bấm lên bản đồ để đặt điểm; bấm thẳng vào điểm hồ sơ hoặc ghim tâm quét để bắt đúng tọa độ.');
         }
         function finishMeasure() {
             measureActive = false;
@@ -1032,6 +1032,12 @@
                 marker.on('click', (e) => {
                     L.DomEvent.stopPropagation(e);
                     if (relocatingCode) return;
+                    // Đang đo: bấm thẳng vào điểm hồ sơ thì chốt điểm đo
+                    // đúng tọa độ hồ sơ (bắt điểm), không mở thẻ hồ sơ.
+                    if (measureActive) {
+                        addMeasurePoint(L.latLng(r.lat, r.lng));
+                        return;
+                    }
                     selectRecord(r.maHoSo, false);
                 });
 
@@ -1189,6 +1195,10 @@
                 iconAnchor: [8, 8]
             });
             targetMarker = L.marker([scanState.lat, scanState.lng], { icon, zIndexOffset: 1000 }).addTo(map);
+            // Đang đo: bấm vào ghim tâm quét thì chốt điểm đo đúng tâm quét.
+            targetMarker.on('click', function() {
+                if (measureActive) addMeasurePoint(L.latLng(scanState.lat, scanState.lng));
+            });
             scanCircle = L.circle([scanState.lat, scanState.lng], {
                 radius: scanState.radiusKm * 1000,
                 color: '#F99D1C',
