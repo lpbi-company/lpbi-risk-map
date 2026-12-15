@@ -129,6 +129,19 @@
         }
         .measure-total::before { display: none; }
         .measuring-cursor, .measuring-cursor .leaflet-interactive { cursor: crosshair !important; }
+        /* Thước tỷ lệ thật của bản đồ, đặt trên chú giải góc dưới trái */
+        .leaflet-control-scale { margin-left: 12px !important; margin-bottom: 74px !important; }
+        .leaflet-control-scale-line {
+            background: rgba(33, 17, 8, 0.85) !important;
+            border: 1px solid #F99D1C !important;
+            border-top: none !important;
+            color: #FFE3B8 !important;
+            font-family: 'Be Vietnam Pro', sans-serif !important;
+            font-size: 10px !important;
+            font-weight: 700 !important;
+            padding: 1px 4px !important;
+            text-shadow: none !important;
+        }
     </style>
 </head>
 <body class="bg-navy-950 text-slate-100 font-sans antialiased overflow-hidden h-screen w-screen flex flex-col">
@@ -439,28 +452,23 @@
                 <button onclick="cancelRelocateMode()" class="px-2 py-0.5 bg-slate-900 text-white rounded-md text-[11px] hover:bg-slate-800">Hủy</button>
             </div>
 
-            <!-- Công cụ đo khoảng cách đường thẳng (thước kẻ) -->
-            <div class="absolute left-3 top-[86px] z-[400] flex flex-col items-start gap-2">
-                <button id="btn-measure" onclick="toggleMeasureMode()" class="flex items-center gap-1.5 bg-navy-900/95 backdrop-blur border border-slate-700 hover:border-sky-500 text-slate-100 px-3 py-2 rounded-xl shadow-lg text-[11px] font-bold transition-colors" title="Đo khoảng cách đường thẳng giữa các điểm trên bản đồ">
-                    <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 17L17 3l4 4L7 21l-4-4zM8 16l1.5 1.5M11 13l1.5 1.5M14 10l1.5 1.5"/></svg>
-                    Đo khoảng cách
+            <!-- Công cụ đo khoảng cách đường thẳng (thước kẻ) - gọn góc trên trái -->
+            <div class="absolute left-3 top-[86px] z-[400] flex flex-col items-start gap-1.5">
+                <button id="btn-measure" onclick="toggleMeasureMode()" class="w-[34px] h-[34px] flex items-center justify-center bg-navy-900/95 backdrop-blur border border-slate-700 hover:border-sky-500 text-sky-400 rounded-lg shadow-lg transition-colors" title="Đo khoảng cách đường thẳng: bấm để bật, chấm các điểm trên bản đồ, nhấn đúp hoặc Esc để xong">
+                    <svg class="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 17L17 3l4 4L7 21l-4-4zM8 16l1.5 1.5M11 13l1.5 1.5M14 10l1.5 1.5"/></svg>
                 </button>
-                <div id="measure-panel" class="hidden w-[230px] bg-navy-900/95 backdrop-blur border border-sky-500/60 rounded-xl shadow-2xl p-3 text-[11px] text-slate-200">
-                    <div class="flex items-center justify-between gap-2">
-                        <span class="font-bold text-sky-300">Thước đo đường thẳng</span>
-                        <span id="measure-points-count" class="text-slate-400">0 điểm</span>
+                <div id="measure-panel" class="hidden w-[178px] bg-navy-900/95 backdrop-blur border border-sky-500/60 rounded-lg shadow-2xl px-2 py-1.5 text-[10px] text-slate-200">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <span class="text-slate-400">Tổng <span id="measure-total-text" class="text-[13px] font-extrabold text-sky-400">0 m</span></span>
+                        <span id="measure-points-count" class="text-slate-500">0 điểm</span>
                     </div>
-                    <div class="mt-1.5 flex items-baseline gap-1.5">
-                        <span class="text-slate-400">Tổng:</span>
-                        <span id="measure-total-text" class="text-base font-extrabold text-sky-400">0 m</span>
-                    </div>
-                    <div id="measure-segments" class="mt-1 space-y-0.5 text-slate-300 max-h-[110px] overflow-y-auto"></div>
-                    <p id="measure-hint" class="mt-2 text-[10px] leading-snug text-slate-400">Bấm lên bản đồ để đặt điểm. Bấm tiếp để đo nhiều đoạn nối nhau. Nhấn đúp hoặc Esc để kết thúc.</p>
-                    <div class="mt-2 grid grid-cols-4 gap-1">
-                        <button onclick="undoMeasurePoint()" class="py-1.5 rounded-lg bg-navy-800 border border-slate-700 hover:border-sky-500 font-semibold" title="Xóa điểm cuối">Hoàn tác</button>
-                        <button onclick="clearMeasure()" class="py-1.5 rounded-lg bg-navy-800 border border-slate-700 hover:border-red-500 font-semibold" title="Xóa toàn bộ phép đo">Xóa hết</button>
-                        <button onclick="copyMeasureResult()" class="py-1.5 rounded-lg bg-navy-800 border border-slate-700 hover:border-sky-500 font-semibold" title="Copy kết quả đo">Copy</button>
-                        <button onclick="finishMeasure()" class="py-1.5 rounded-lg bg-sky-500 text-navy-950 font-bold" title="Kết thúc đo, giữ đường đo trên bản đồ">Xong</button>
+                    <div id="measure-segments" class="mt-0.5 space-y-px text-slate-300 max-h-[52px] overflow-y-auto"></div>
+                    <span id="measure-hint" class="hidden"></span>
+                    <div class="mt-1.5 grid grid-cols-4 gap-1">
+                        <button onclick="undoMeasurePoint()" class="py-1 rounded bg-navy-800 border border-slate-700 hover:border-sky-500 font-semibold" title="Xóa điểm cuối">Hoàn tác</button>
+                        <button onclick="clearMeasure()" class="py-1 rounded bg-navy-800 border border-slate-700 hover:border-red-500 font-semibold" title="Xóa toàn bộ phép đo">Xóa</button>
+                        <button onclick="copyMeasureResult()" class="py-1 rounded bg-navy-800 border border-slate-700 hover:border-sky-500 font-semibold" title="Copy kết quả đo">Copy</button>
+                        <button onclick="finishMeasure()" class="py-1 rounded bg-sky-500 text-navy-950 font-bold" title="Kết thúc đo, giữ đường đo trên bản đồ">Xong</button>
                     </div>
                 </div>
             </div>
@@ -734,6 +742,7 @@
                 "Bản đồ OpenStreetMap": osmStandard,
                 "Ảnh vệ tinh thực địa (Esri)": esriSatellite
             }, null, { position: 'topright', collapsed: false }).addTo(map);
+            L.control.scale({ imperial: false, position: 'bottomleft', maxWidth: 140 }).addTo(map);
 
             markerLayer = L.layerGroup().addTo(map);
             measureLayer = L.layerGroup().addTo(map);
@@ -804,6 +813,7 @@
             if (map) map.doubleClickZoom.enable();
             document.getElementById('map').classList.remove('measuring-cursor');
             document.getElementById('btn-measure').classList.remove('border-sky-500', 'text-sky-300');
+            document.getElementById('measure-panel').classList.add('hidden');
             if (measurePreview) { measureLayer.removeLayer(measurePreview); measurePreview = null; }
             renderMeasure();
             if (measurePoints.length >= 2) {
