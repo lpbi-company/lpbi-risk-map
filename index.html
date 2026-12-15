@@ -317,6 +317,7 @@
                         <p id="scan-message" class="text-[11px] text-emerald-200/90 mt-2.5 leading-relaxed">
                             Chọn 1 hồ sơ hoặc click bất kỳ điểm nào trên bản đồ để quét tích tụ.
                         </p>
+                        <div id="scan-timeline" class="mt-2.5 hidden"></div>
                     </div>
 
                     <!-- Điều khiển Tâm quét & Bán kính -->
@@ -324,6 +325,13 @@
                         <div class="flex items-center justify-between text-[11px]">
                             <span class="font-bold text-slate-300 uppercase tracking-wider">Tâm quét & Bán kính</span>
                             <span id="scan-coords-label" class="font-mono text-sky-400 text-[10px]">10.9686, 106.9053</span>
+                        </div>
+
+                        <!-- Ngày xét tích tụ theo thời gian hiệu lực -->
+                        <div class="flex items-center gap-2">
+                            <label class="text-[11px] text-slate-400 shrink-0">Ngày xét hiệu lực</label>
+                            <input type="date" id="input-scan-date" onchange="onScanDateChange()" class="flex-1 min-w-0 bg-navy-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-bold text-sky-300 outline-none focus:border-sky-500 [color-scheme:dark]">
+                            <button onclick="setScanDateToday()" class="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg bg-navy-900 border border-slate-700 hover:border-sky-500 hover:text-sky-300 transition-colors shrink-0">Hôm nay</button>
                         </div>
 
                         <!-- Slider bán kính -->
@@ -480,6 +488,7 @@
                     <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-red-500 border border-white/60"></span> Cao (>60đ / Cờ đỏ)</span>
                     <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 border border-white/60"></span> TB (35-60đ)</span>
                     <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white/60"></span> Thấp (<35đ)</span>
+                    <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-purple-500 border border-white/60"></span> Chưa chốt thời hạn</span>
                 </div>
             </div>
 
@@ -537,6 +546,7 @@
                     <!-- Chi tiết kỹ thuật -->
                     <div class="space-y-1.5 text-[11px] leading-relaxed">
                         <div class="bg-navy-850/80 p-2 rounded-lg border border-slate-800/80">
+                            <span class="font-bold text-slate-300">Thời hạn BH:</span> <span id="brief-thoihan" class="text-slate-300"></span><br>
                             <span class="font-bold text-slate-300">Ngành nghề:</span> <span id="brief-nganhnghe" class="text-slate-300"></span>
                         </div>
                         <div class="bg-navy-850/80 p-2 rounded-lg border border-slate-800/80">
@@ -598,7 +608,7 @@
         const MOCK_HONAI_RECORDS = [
             {
                 maHoSo: "MOCK-HN-01",
-                ngayTiepNhan: "11/12/2026",
+                ngayTiepNhan: "11/12/2026", ngayBatDauBH: "01/12/2026", ngayKetThucBH: "01/12/2027",
                 chiNhanh: "CN Đồng Nai",
                 nghiepVu: "Tài sản",
                 loaiHinh: "Cháy, nổ bắt buộc (CNBB) [Mô phỏng]",
@@ -629,7 +639,7 @@
             },
             {
                 maHoSo: "MOCK-HN-02",
-                ngayTiepNhan: "11/12/2026",
+                ngayTiepNhan: "11/12/2026", ngayBatDauBH: "01/12/2026", ngayKetThucBH: "01/12/2027",
                 chiNhanh: "CN Tân Sơn Nhất",
                 nghiepVu: "Tài sản",
                 loaiHinh: "Tài sản mọi rủi ro [Mô phỏng]",
@@ -660,7 +670,7 @@
             },
             {
                 maHoSo: "MOCK-HN-03",
-                ngayTiepNhan: "12/12/2026",
+                ngayTiepNhan: "12/12/2026", ngayBatDauBH: "01/12/2026", ngayKetThucBH: "01/12/2027",
                 chiNhanh: "CN Đồng Nai",
                 nghiepVu: "Tài sản",
                 loaiHinh: "Tài sản mọi rủi ro [Mô phỏng]",
@@ -777,6 +787,7 @@
                 if (e.key === 'Escape' && measureActive) finishMeasure();
             });
 
+            setScanDateToday();
             populateFilterDropdowns();
             applyFilters();
             updateScanVisuals();
@@ -922,7 +933,62 @@
             return (Number(r.diemRR) > 60) || (Number(r.soCoDo) > 0) || String(r.ketLuanTai || '').toLowerCase().includes('cờ đỏ');
         }
 
+        // ==================== THỜI HẠN BẢO HIỂM ====================
+        function parseVNDate(v) {
+            if (v === null || v === undefined) return null;
+            if (v instanceof Date && !isNaN(v)) return new Date(v.getFullYear(), v.getMonth(), v.getDate());
+            const t = String(v).trim();
+            let m = t.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+            if (m) {
+                const d = new Date(+m[3], +m[2] - 1, +m[1]);
+                return (d.getDate() === +m[1] && d.getMonth() === +m[2] - 1) ? d : null;
+            }
+            m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+            if (m) {
+                const d = new Date(+m[1], +m[2] - 1, +m[3]);
+                return (d.getDate() === +m[3] && d.getMonth() === +m[2] - 1) ? d : null;
+            }
+            return null;
+        }
+        function fmtVNDate(d) {
+            if (!d) return '';
+            return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+        }
+        function recordPeriod(r) {
+            return { start: parseVNDate(r.ngayBatDauBH), end: parseVNDate(r.ngayKetThucBH) };
+        }
+        // Ngoại lệ: chưa chốt ngày bắt đầu/kết thúc (ví dụ "Từ ngày ký HĐ", "12 tháng từ ngày ký HĐ")
+        function isExceptionPeriod(r) {
+            const p = recordPeriod(r);
+            return !(p.start && p.end);
+        }
+        function periodStatusAt(r, date) {
+            const p = recordPeriod(r);
+            if (!(p.start && p.end)) return 'ngoai-le';
+            if (date < p.start) return 'chua-bat-dau';
+            if (date > p.end) return 'het-han';
+            return 'dang-hieu-luc';
+        }
+        function getScanDate() {
+            const el = document.getElementById('input-scan-date');
+            const d = el && el.value ? parseVNDate(el.value) : null;
+            if (d) return d;
+            const now = new Date();
+            return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        }
+        function setScanDateToday() {
+            const now = new Date();
+            const el = document.getElementById('input-scan-date');
+            el.value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+            onScanDateChange();
+        }
+        function onScanDateChange() {
+            renderMarkersOnMap();
+            runAccumulationScan();
+        }
+
         function getRiskColor(r) {
+            if (isExceptionPeriod(r)) return { fill: '#9333EA', stroke: '#E9D5FF', badge: 'bg-purple-950/80 text-purple-300 border-purple-500/60' };
             if (isRedRisk(r)) return { fill: '#FF0000', stroke: '#FFC9C2', badge: 'bg-red-950/80 text-red-300 border-red-700/60' };
             if (Number(r.diemRR) >= 35) return { fill: '#F99D1C', stroke: '#FFE3B8', badge: 'bg-amber-950/80 text-amber-300 border-amber-700/60' };
             return { fill: '#10b981', stroke: '#a7f3d0', badge: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60' };
@@ -1013,13 +1079,16 @@
                 const stbhTy = (Number(r.stbhLpbi) || 0) / 1e9;
                 const radiusPx = Math.max(8, Math.min(24, 6 + Math.sqrt(stbhTy) * 2.2));
 
+                const pStatus = periodStatusAt(r, getScanDate());
+                const inactive = (pStatus === 'chua-bat-dau' || pStatus === 'het-han');
                 const marker = L.circleMarker([r.lat, r.lng], {
                     radius: radiusPx,
                     fillColor: style.fill,
-                    color: '#ffffff',
+                    color: inactive ? '#94A3B8' : '#ffffff',
                     weight: 2,
-                    opacity: 1,
-                    fillOpacity: 0.85
+                    opacity: inactive ? 0.45 : 1,
+                    fillOpacity: inactive ? 0.22 : 0.85,
+                    dashArray: inactive ? '4 4' : null
                 });
 
                 marker.bindTooltip(r.maHoSo, {
@@ -1091,6 +1160,10 @@
             document.getElementById('brief-phi').textContent = `${formatNum(r.phiLpbi / 1e6, 2)} Tr`;
             document.getElementById('brief-diemrr').textContent = `${r.diemRR || 0}/100`;
             document.getElementById('brief-codo').textContent = `${r.soCoDo || 0} 🚩`;
+            const _p = recordPeriod(r);
+            document.getElementById('brief-thoihan').innerHTML = (_p.start && _p.end)
+                ? fmtVNDate(_p.start) + ' → ' + fmtVNDate(_p.end)
+                : '<span class="text-purple-300 font-semibold">Chưa chốt thời hạn</span> (' + [r.ngayBatDauBH, r.ngayKetThucBH].filter(Boolean).join(' → ') + ')';
             document.getElementById('brief-nganhnghe').textContent = r.nganhNghe || '-';
             document.getElementById('brief-mkt').textContent = r.mkt || '-';
             document.getElementById('brief-natcat').textContent = r.natCat || '-';
@@ -1214,16 +1287,24 @@
             const warnTh = parseFloat(document.getElementById('input-warn-threshold').value) || 50;
             const dangerTh = parseFloat(document.getElementById('input-danger-threshold').value) || 100;
 
+            const scanDate = getScanDate();
             const overlaps = filteredRecords
                 .filter(r => isValidCoords(r.lat, r.lng))
-                .map(r => ({ ...r, distKm: haversineKm(scanState.lat, scanState.lng, r.lat, r.lng) }))
+                .map(r => ({ ...r, distKm: haversineKm(scanState.lat, scanState.lng, r.lat, r.lng), pStatus: periodStatusAt(r, scanDate) }))
                 .filter(r => r.distKm <= scanState.radiusKm)
                 .sort((a, b) => a.distKm - b.distKm);
 
-            const existingTy = overlaps.reduce((s, r) => s + ((Number(r.stbhLpbi) || 0) / 1e9), 0);
+            // Chỉ cộng đơn đang hiệu lực tại ngày xét + đơn chưa chốt thời hạn (ngoại lệ, vẫn tính)
+            const counted = overlaps.filter(r => r.pStatus === 'dang-hieu-luc' || r.pStatus === 'ngoai-le');
+            const excluded = overlaps.filter(r => r.pStatus === 'chua-bat-dau' || r.pStatus === 'het-han');
+            const nActive = counted.filter(r => r.pStatus === 'dang-hieu-luc').length;
+            const nException = counted.filter(r => r.pStatus === 'ngoai-le').length;
+            const excludedTy = excluded.reduce((s, r) => s + ((Number(r.stbhLpbi) || 0) / 1e9), 0);
+
+            const existingTy = counted.reduce((s, r) => s + ((Number(r.stbhLpbi) || 0) / 1e9), 0);
             const totalTy = existingTy + newStbhTy;
 
-            document.getElementById('scan-count').textContent = overlaps.length;
+            document.getElementById('scan-count').textContent = counted.length;
             document.getElementById('scan-existing').textContent = `${formatNum(existingTy, 2)} Tỷ`;
             document.getElementById('scan-new').textContent = `${formatNum(newStbhTy, 2)} Tỷ`;
             document.getElementById('scan-total').textContent = `${formatNum(totalTy, 2)} Tỷ`;
@@ -1255,10 +1336,14 @@
             }
 
             badge.textContent = status;
-            msg.textContent = (scanState.label ? `Quanh ${scanState.label}: ` : '') + text;
+            const periodNote = ` Tại ngày xét ${fmtVNDate(scanDate)}: ${nActive} đơn đang hiệu lực` +
+                (nException ? `, ${nException} đơn chưa chốt thời hạn (màu tím, vẫn tính vào tích tụ)` : '') +
+                (excluded.length ? `, ${excluded.length} đơn chưa bắt đầu/đã hết hạn (${formatNum(excludedTy, 2)} Tỷ, không tính)` : '') + '.';
+            msg.textContent = (scanState.label ? `Quanh ${scanState.label}: ` : '') + text + periodNote;
+            renderScanTimeline(overlaps, scanDate);
             if (scanCircle) scanCircle.setStyle({ color, fillColor: color });
 
-            lastScanSummary = { lat: scanState.lat, lng: scanState.lng, radiusKm: scanState.radiusKm, label: scanState.label || '', count: overlaps.length, existingTy, newStbhTy, totalTy, status, text };
+            lastScanSummary = { lat: scanState.lat, lng: scanState.lng, radiusKm: scanState.radiusKm, label: scanState.label || '', count: counted.length, existingTy, newStbhTy, totalTy, status, text, scanDate: fmtVNDate(scanDate), nActive, nException, nExcluded: excluded.length, excludedTy };
 
             const listEl = document.getElementById('overlap-list');
             if (overlaps.length === 0) {
@@ -1286,11 +1371,19 @@
             } else {
                 listEl.innerHTML = overlaps.map(r => {
                     const distStr = r.distKm < 1 ? `${Math.round(r.distKm * 1000)} m` : `${r.distKm.toFixed(2)} km`;
+                    const pBadge = r.pStatus === 'ngoai-le'
+                        ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-500/60">Chưa chốt thời hạn</span>'
+                        : r.pStatus === 'chua-bat-dau'
+                            ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-navy-950 text-slate-400 border border-slate-700">Chưa bắt đầu · không tính</span>'
+                            : r.pStatus === 'het-han'
+                                ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-navy-950 text-slate-400 border border-slate-700">Đã hết hạn · không tính</span>'
+                                : '';
+                    const dimCls = (r.pStatus === 'chua-bat-dau' || r.pStatus === 'het-han') ? ' opacity-55' : '';
                     return `
-                        <div onclick="selectRecord('${r.maHoSo}')" class="p-2.5 bg-navy-850 hover:bg-navy-800 border border-slate-800 hover:border-sky-500/60 rounded-xl cursor-pointer transition-all">
+                        <div onclick="selectRecord('${r.maHoSo}')" class="p-2.5 bg-navy-850 hover:bg-navy-800 border border-slate-800 hover:border-sky-500/60 rounded-xl cursor-pointer transition-all${dimCls}">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-[11px] font-bold text-sky-400 font-mono">${r.maHoSo}</span>
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-slate-700">${distStr}</span>
+                                <span class="flex items-center gap-1">${pBadge}<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-navy-950 text-amber-300 border border-slate-700">${distStr}</span></span>
                             </div>
                             <div class="text-xs font-semibold text-white mt-1 truncate">${r.ndbh}</div>
                             <div class="flex justify-between text-[10px] text-slate-400 mt-1">
@@ -1303,11 +1396,61 @@
             }
         }
 
+        function renderScanTimeline(overlaps, scanDate) {
+            const el = document.getElementById('scan-timeline');
+            if (!el) return;
+            const dated = overlaps.map(r => ({ r, p: recordPeriod(r) })).filter(x => x.p.start && x.p.end);
+            const exceptionTy = overlaps.filter(r => isExceptionPeriod(r))
+                .reduce((s, r) => s + (Number(r.stbhLpbi) || 0) / 1e9, 0);
+            if (!dated.length && !exceptionTy) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+            // Quét các mốc bắt đầu/kết thúc để tìm đỉnh tích tụ theo thời gian
+            const points = [...new Set(dated.flatMap(x => [x.p.start.getTime(), x.p.end.getTime() + 86400000]))].sort((a, b) => a - b);
+            const segments = [];
+            for (let i = 0; i < points.length - 1; i++) {
+                const from = new Date(points[i]);
+                const to = new Date(points[i + 1] - 86400000);
+                const ty = exceptionTy + dated
+                    .filter(x => x.p.start <= from && from <= x.p.end)
+                    .reduce((s, x) => s + (Number(x.r.stbhLpbi) || 0) / 1e9, 0);
+                segments.push({ from, to, ty });
+            }
+            if (!segments.length && exceptionTy) {
+                segments.push({ from: scanDate, to: scanDate, ty: exceptionTy });
+            }
+            const peak = segments.reduce((a, b) => (b.ty > a.ty ? b : a), segments[0]);
+            const maxTy = Math.max(peak.ty, 0.01);
+            const nextExpiry = dated.filter(x => x.p.end >= scanDate)
+                .sort((a, b) => a.p.end - b.p.end)[0];
+            const bars = segments.slice(0, 14).map(seg => {
+                const h = Math.max(8, Math.round(seg.ty / maxTy * 44));
+                const isPeak = seg === peak;
+                const isNow = seg.from <= scanDate && scanDate <= seg.to;
+                return `<div class="flex flex-col items-center gap-0.5 flex-1 min-w-0" title="${fmtVNDate(seg.from)} → ${fmtVNDate(seg.to)}: ${formatNum(seg.ty, 2)} Tỷ">
+                    <div class="w-full rounded-t ${isPeak ? 'bg-red-500' : isNow ? 'bg-sky-500' : 'bg-slate-600'}" style="height:${h}px"></div>
+                    <div class="text-[8px] text-slate-500 whitespace-nowrap">${String(seg.from.getMonth() + 1).padStart(2, '0')}/${String(seg.from.getFullYear()).slice(2)}</div>
+                </div>`;
+            }).join('');
+            el.innerHTML = `
+                <div class="bg-navy-950/60 border border-white/5 rounded-lg p-2.5">
+                    <div class="flex items-baseline justify-between gap-2 text-[10px]">
+                        <span class="font-bold text-slate-300 uppercase tracking-wider">Tích tụ theo thời gian</span>
+                        <span class="text-slate-400">Đỉnh <strong class="text-red-400">${formatNum(peak.ty, 2)} Tỷ</strong> · ${fmtVNDate(peak.from)} → ${fmtVNDate(peak.to)}</span>
+                    </div>
+                    <div class="flex items-end gap-1 mt-2">${bars}</div>
+                    <div class="text-[10px] text-slate-400 mt-1.5">
+                        ${exceptionTy ? `Gồm ${formatNum(exceptionTy, 2)} Tỷ chưa chốt thời hạn (tính ở mọi thời điểm). ` : ''}
+                        ${nextExpiry ? `Đơn hết hạn gần nhất trong vòng: ${fmtVNDate(nextExpiry.p.end)}.` : ''}
+                    </div>
+                </div>`;
+            el.classList.remove('hidden');
+        }
+
         function copyAccumulationSummary() {
             const s = lastScanSummary;
             const rStr = s.radiusKm < 1 ? `${Math.round(s.radiusKm * 1000)}m` : `${s.radiusKm.toFixed(1)}km`;
             const txt = `[LPBI — KẾT QUẢ QUÉT TÍCH TỤ RỦI RO ĐỊA LÝ]
 - Địa điểm kiểm tra: ${s.label || (s.lat.toFixed(5) + ', ' + s.lng.toFixed(5))}
+- Ngày xét hiệu lực: ${s.scanDate || ''} (${s.nActive || 0} đơn đang hiệu lực${s.nException ? ', ' + s.nException + ' đơn chưa chốt thời hạn vẫn tính' : ''}${s.nExcluded ? ', ' + s.nExcluded + ' đơn chưa bắt đầu/đã hết hạn không tính' : ''})
 - Tâm quét: ${s.lat.toFixed(5)}, ${s.lng.toFixed(5)} | Bán kính: ${rStr}
 - Hồ sơ hiện hữu trong vùng: ${s.count} hồ sơ (Tổng STBH: ${formatNum(s.existingTy, 2)} Tỷ VND)
 - STBH dịch vụ mới giả định: ${formatNum(s.newStbhTy, 2)} Tỷ VND
@@ -1369,6 +1512,8 @@
             const idx = {
                 maHoSo: findCol(['mã hồ sơ', 'ma ho so', 'mahoso']),
                 ngayTiepNhan: findCol(['ngày tiếp nhận', 'ngay tiep nhan']),
+                ngayBatDauBH: findCol(['ngày bắt đầu bh', 'ngày bắt đầu bảo hiểm', 'ngày bắt đầu', 'ngay bat dau']),
+                ngayKetThucBH: findCol(['ngày kết thúc bh', 'ngày kết thúc bảo hiểm', 'ngày kết thúc', 'ngay ket thuc']),
                 chiNhanh: findCol(['chi nhánh', 'đơn vị', 'chi nhanh']),
                 nghiepVu: findCol(['nghiệp vụ', 'nghiep vu']),
                 loaiHinh: findCol(['loại hình', 'loai hinh']),
@@ -1415,6 +1560,8 @@
                 parsed.push({
                     maHoSo: maHoSo || `HS-${i}`,
                     ngayTiepNhan: String(get('ngayTiepNhan') || ''),
+                    ngayBatDauBH: String(get('ngayBatDauBH') || ''),
+                    ngayKetThucBH: String(get('ngayKetThucBH') || ''),
                     chiNhanh: String(get('chiNhanh') || 'Chưa rõ'),
                     nghiepVu: String(get('nghiepVu') || 'Tài sản'),
                     loaiHinh: String(get('loaiHinh') || ''),
